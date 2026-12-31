@@ -1,14 +1,11 @@
 // WebGL 停用時的 2D 備援、連按、未命中、暫停、按鍵校正（T04、T06、T09、T10、T18）
-import { Server, aimFor, browser, check, enter, layoutProblems, output, PIN, setAim, skip, sleep, until } from './lib.mjs';
+import { Server, aimFor, browser, check, enter, layoutProblems, output, setAim, skip, sleep, until } from './lib.mjs';
 
 const server = await new Server('fallback', 5072).start();
 const { instance, context, external, errors } = await browser({ args: ['--disable-3d-apis'], width: 1280, height: 720 });
 try {
   const admin = await context.newPage();
   await admin.goto(server.url + '/admin.html');
-  await admin.locator('input').nth(0).fill(PIN);
-  await admin.locator('input').nth(1).fill(PIN);
-  await admin.click('text=設定並進入');
   await admin.waitForSelector('nav');
   const stage = await context.newPage();
   await stage.goto(server.url + '/stage.html');

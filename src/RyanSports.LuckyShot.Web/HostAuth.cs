@@ -4,7 +4,7 @@ using System.Text;
 
 namespace RyanSports.LuckyShot.Web;
 
-/// <summary>主持人 PIN。只在本機 data 目錄保存加鹽雜湊，不寫入記錄與備份。</summary>
+/// <summary>主持人 PIN（選用）。沒有設定時，本機可直接使用主持人頁。只在本機 data 目錄保存加鹽雜湊，不寫入記錄與備份。</summary>
 public sealed class HostAuth(DataPaths paths)
 {
     private sealed record Stored(string Salt, string Hash, int Iterations);
@@ -19,7 +19,7 @@ public sealed class HostAuth(DataPaths paths)
     private DateTime _lockedUntil;
 
     public bool IsConfigured => File.Exists(_file);
-    public bool IsValid(string? token) => token is not null && _sessions.ContainsKey(token);
+    public bool IsValid(string? token) => !IsConfigured || token is not null && _sessions.ContainsKey(token);
     public void SignOut(string? token) { if (token is not null) _sessions.TryRemove(token, out _); }
 
     public string SetUp(string pin)
@@ -48,6 +48,16 @@ public sealed class HostAuth(DataPaths paths)
         }
     }
 
+    public void Remove(string pin)
+    {
+        lock (_gate)
+        {
+            Verify(pin);
+            File.Delete(_file);
+            _sessions.Clear();
+        }
+    }
+
     private void Verify(string pin)
     {
         if (DateTime.UtcNow < _lockedUntil) throw new AppException(429, "locked", $"錯誤次數過多，請等 {(int)Math.Ceiling((_lockedUntil - DateTime.UtcNow).TotalSeconds)} 秒再試。");
@@ -63,8 +73,7 @@ public sealed class HostAuth(DataPaths paths)
 
     private void Write(string pin)
     {
-        if (pin.Length is < 6 or > 32) throw AppException.Invalid("PIN 需要 6 到 32 個字元。");
-        if (pin.Distinct().Count() < 3) throw AppException.Invalid("PIN 太簡單，請至少使用 3 種不同的字元。");
+        if (pin.Length is < 4 or > 32) throw AppException.Invalid("PIN 需要 4 到 32 個字元。");
         var salt = RandomNumberGenerator.GetBytes(16);
         DataPaths.WriteAtomic(_file, new Stored(Convert.ToBase64String(salt), Convert.ToBase64String(Derive(pin, salt, Iterations)), Iterations));
     }

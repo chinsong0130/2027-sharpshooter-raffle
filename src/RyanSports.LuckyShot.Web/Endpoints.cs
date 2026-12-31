@@ -38,6 +38,12 @@ public static class Endpoints
 
         var admin = app.MapGroup("/api/admin");
         admin.MapPost("/pin", (PinRequest r, HostAuth auth, HttpContext c) => SignedIn(c, auth.Change(r.Pin, r.NewPin ?? "")));
+        admin.MapPost("/pin/remove", (PinRequest r, HostAuth auth, HttpContext c) =>
+        {
+            auth.Remove(r.Pin);
+            c.Response.Cookies.Delete(HostAuth.Cookie);
+            return Results.Ok();
+        });
         admin.MapGet("/overview", (GameService g) => g.AdminOverview());
         admin.MapGet("/prizes", (GameService g) => g.Prizes());
         admin.MapGet("/prizes/{no:int}/image", (int no, GameService g) => Image(g.PrizeImage(no)));

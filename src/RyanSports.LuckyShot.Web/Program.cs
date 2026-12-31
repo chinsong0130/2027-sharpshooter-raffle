@@ -98,7 +98,6 @@ if (!testing)
     {
         try { File.WriteAllText(UrlFile(paths), url); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         Console.WriteLine($"神射摸彩王已啟動：{url}");
-        if (!app.Services.GetRequiredService<HostAuth>().IsConfigured) Console.WriteLine("第一次使用：請在自動開啟的網頁設定主持人 PIN。");
         Console.WriteLine("不小心關掉網頁時，再執行一次程式就會重新開啟。");
         Console.WriteLine($"資料位置：{paths.Root}");
         Console.WriteLine("活動期間請勿關閉這個視窗。");

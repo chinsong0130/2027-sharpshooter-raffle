@@ -1,7 +1,7 @@
 ﻿# 建立 Windows x64 自包含發布 ZIP。執行的電腦不需安裝 .NET 或 Node.js。
 # 只在本機產生檔案，不會上傳或部署。
 # 最外層只放使用者需要的東西：啟動檔、現場 SOP、範本。程式檔案都在 app。
-param([string]$Version = '1.1.0')
+param([string]$Version = '1.2.0')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $name = "LuckyShot-$Version-win-x64"

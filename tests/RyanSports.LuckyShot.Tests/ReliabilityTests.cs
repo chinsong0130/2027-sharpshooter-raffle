@@ -246,6 +246,24 @@ public class SecurityTests
     }
 
     [Fact]
+    public async Task Pin_is_optional_and_can_be_removed()
+    {
+        using var h = new Host();
+        using var guest = h.Client();
+        Assert.Equal(401, (int)(await guest.GetAsync("/api/admin/overview")).StatusCode);
+        Assert.Equal(401, (int)(await guest.PostAsJsonAsync("/api/admin/pin/remove", new { pin = "test-pin-123" })).StatusCode);
+        Assert.Equal(401, (await h.Post("/api/admin/pin/remove", new { pin = "wrong-pin" })).Status);
+        Assert.Equal(200, (await h.Post("/api/admin/pin/remove", new { pin = "test-pin-123" })).Status);
+        Assert.Equal(200, (int)(await guest.GetAsync("/api/admin/overview")).StatusCode);
+        // 沒有 PIN 時，仍然拒絕其他網站代送的請求。
+        guest.DefaultRequestHeaders.Remove("Origin");
+        guest.DefaultRequestHeaders.Add("Origin", "http://evil.example");
+        Assert.Equal(403, (int)(await guest.GetAsync("/api/admin/overview")).StatusCode);
+        Assert.Equal(400, (await h.Post("/api/host/setup", new { pin = "123" })).Status);
+        Assert.Equal(200, (await h.Post("/api/host/setup", new { pin = "1111" })).Status);
+    }
+
+    [Fact]
     public void Temp_folder_is_refused() =>
         Assert.Throws<InvalidOperationException>(() => new DataPaths(Path.Combine(Path.GetTempPath(), "x")));
 

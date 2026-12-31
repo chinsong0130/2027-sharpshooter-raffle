@@ -7,12 +7,16 @@ try {
   const admin = await context.newPage();
   await admin.setViewportSize({ width: 1366, height: 768 });
   await admin.goto(server.url + '/admin.html');
-  await admin.locator('input').nth(0).fill(PIN);
-  await admin.locator('input').nth(1).fill(PIN);
-  await admin.click('text=設定並進入');
-  // 更改 PIN：入口在每一頁右上角，錯誤留在對話框內，更改後舊 PIN 失效。
+  // 預設不用 PIN，直接進入；可在設定頁自行開啟。
+  await admin.click('nav >> text=設定');
+  check(await admin.locator('text=登出').count() === 0, '未使用 PIN 時不應有登出');
+  await admin.click('button:text-is("設定 PIN")');
+  await admin.locator('dialog .field input').nth(0).fill(PIN);
+  await admin.locator('dialog .field input').nth(1).fill(PIN);
+  await admin.click('dialog button.primary');
+  // 更改 PIN：錯誤留在對話框內，更改後舊 PIN 失效。
   const changePin = async (old, next, again = next) => { for (const [i, v] of [old, next, again].entries()) await admin.locator('dialog .field input').nth(i).fill(v); await admin.click('dialog button.primary'); };
-  await admin.click('header >> text=更改 PIN');
+  await admin.click('button:text-is("更改 PIN")');
   await changePin(PIN, PIN + '-2', 'different');
   await admin.waitForSelector('dialog >> text=兩次輸入的新 PIN 不同');
   await changePin('wrong-pin', PIN + '-2');
@@ -27,6 +31,15 @@ try {
   await admin.waitForSelector('text=PIN 不正確');
   await admin.locator('input').nth(0).fill(PIN + '-2');
   await admin.click('button.primary');
+  await admin.click('nav >> text=設定');
+  await admin.click('button:text-is("取消使用 PIN")');
+  await admin.locator('dialog .field input').fill(PIN + '-2');
+  await admin.click('dialog button.primary');
+  await admin.waitForSelector('button:text-is("設定 PIN")');
+  await admin.screenshot({ path: output + '/admin-settings.png', fullPage: true });
+  await admin.reload();
+  await admin.waitForSelector('nav');
+  await admin.screenshot({ path: output + '/admin-first.png' });
   await admin.click('text=切換到正式場次');
   await admin.click('nav >> text=人員');
   await admin.fill('textarea', Array.from({ length: 20 }, (_, i) => `測試員${String(i + 1).padStart(2, '0')}`).join('\n'));
