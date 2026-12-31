@@ -38,3 +38,13 @@ appsettings.Local.json
 ~$*
 Thumbs.db
 .DS_Store
+
+# 名單與得獎資料：試算表、CSV、備份一律不提交，只允許 templates/ 內的空白範本
+*.xlsx
+*.xls
+*.xlsm
+*.csv
+*.zip
+*.bak
+!/templates/*.xlsx
+!/templates/*.csv
