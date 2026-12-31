@@ -10,6 +10,13 @@ public sealed class DataPaths
     public string Backups => Path.Combine(Root, "backups");
     public string Temp => Path.Combine(Root, "work");
 
+    /// <summary>發布版的程式檔放在 app 子資料夾，資料固定放在外層、啟動檔旁邊；開發時放在執行檔旁。</summary>
+    public static string DefaultRoot(string baseDirectory)
+    {
+        var dir = new DirectoryInfo(Path.TrimEndingDirectorySeparator(Path.GetFullPath(baseDirectory)));
+        return Path.Combine(dir.Name.Equals("app", StringComparison.OrdinalIgnoreCase) && dir.Parent is { } parent ? parent.FullName : dir.FullName, "data");
+    }
+
     public DataPaths(string root, bool allowTemp = false)
     {
         Root = Path.GetFullPath(root);

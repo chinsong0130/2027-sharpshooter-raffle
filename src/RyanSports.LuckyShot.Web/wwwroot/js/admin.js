@@ -1,11 +1,12 @@
 import { api, channel, h, newId, two } from './api.js';
 
 const app = document.getElementById('app'), dialog = document.getElementById('dialog');
-const TABS = { live: '主控台', people: '人員', prizes: '獎品', awards: '得獎紀錄', backup: '備份與場次', settings: '簡報筆與設定' };
+const TABS = { live: '主控台', people: '人員', prizes: '獎品', awards: '得獎紀錄', backup: '備份與場次', settings: '設定' };
 let data = null, prizes = null, backups = null, audit = null, tab = 'live', preview = null, restore = null, showPrizes = false, stageWindow = null, stageSeen = 0, rendered = '', binding = null;
 
 const time = utc => utc ? new Date(utc).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }) : '—';
 const STATUS = { Draft: '準備中', Configured: '資料已備妥', Aiming: '投籃中', Revealing: '揭曉中', Completed: '已完成' };
+const PIN_RULE = '6 到 32 個字元，數字或英文都可以，至少用 3 種不同的字元。';
 const SOURCE = { Shot: '投籃', Manual: '手動備援', Correction: '人工更正' };
 
 let toastTimer;
@@ -17,19 +18,46 @@ function toast(text) {
   toastTimer = setTimeout(() => { box.hidden = true; }, 5000);
 }
 
-/** 對話框。fields：{ name, label, type, required, value }；回傳欄位值，取消時為 null。 */
-function ask({ title, text, fields = [], ok = '確定', danger = false }) {
+/** 對話框。fields：{ name, label, type, required, value }；回傳欄位值，取消時為 null。submit 可回傳錯誤文字，對話框會留著讓使用者修正。 */
+function ask({ title, text, fields = [], ok = '確定', danger = false, submit }) {
   return new Promise(resolve => {
     const inputs = fields.map(f => [f, f.type === 'select' ? h('select', {}, f.options.map(([value, label]) => h('option', { value }, label))) : h('input', { type: f.type ?? 'text', value: f.value ?? '', required: f.required ?? false, checked: f.checked, autocomplete: 'off', maxLength: f.type === 'checkbox' ? undefined : 200 })]);
     let result = null;
-    dialog.replaceChildren(h('form', { method: 'dialog', onsubmit: () => { result = Object.fromEntries(inputs.map(([f, i]) => [f.name, f.type === 'checkbox' ? i.checked : i.value.trim()])); } },
+    const message = h('p', { class: 'alert bad', hidden: true, role: 'alert' });
+    dialog.replaceChildren(h('form', { method: 'dialog', onsubmit: async e => {
+      const values = Object.fromEntries(inputs.map(([f, i]) => [f.name, f.type === 'checkbox' ? i.checked : f.type === 'password' ? i.value : i.value.trim()]));
+      if (submit) {
+        e.preventDefault();
+        const button = e.submitter;
+        if (button) button.disabled = true;
+        const error = await submit(values);
+        if (button) button.disabled = false;
+        if (error) { message.textContent = error; message.hidden = false; return; }
+      }
+      result = values;
+      if (submit) dialog.close();
+    } },
       h('h2', {}, title), text && h('p', {}, text),
       inputs.map(([f, i]) => f.type === 'checkbox' ? h('label', { class: 'row' }, i, h('span', { style: 'flex:1' }, f.label)) : h('label', { class: 'field' }, h('span', {}, f.label), i)),
+      fields.some(f => f.type === 'password') && showPin(inputs.map(([, i]) => i)), message,
       h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => dialog.close() }, '取消'), h('button', { class: danger || ok ? 'primary' : '' }, ok))));
     dialog.onclose = () => { dialog.onclose = null; resolve(result); };
     dialog.showModal();
   });
 }
+
+/** 切換 PIN 欄位是否顯示文字。 */
+const showPin = inputs => { const targets = inputs.filter(i => i.type === 'password'); return h('label', { class: 'row' }, h('input', { type: 'checkbox', onchange: e => { for (const i of targets) i.type = e.target.checked ? 'text' : 'password'; } }), '顯示 PIN'); };
+
+const changePin = async () => {
+  const answer = await ask({ title: '更改主持人 PIN', text: `${PIN_RULE}更改後，其他已登入的主持人頁需要重新登入。`, ok: '更改 PIN',
+    fields: [{ name: 'pin', label: '目前的 PIN', type: 'password', required: true }, { name: 'newPin', label: '新的 PIN', type: 'password', required: true }, { name: 'again', label: '再輸入一次新的 PIN', type: 'password', required: true }],
+    submit: async ({ pin, newPin, again }) => {
+      if (newPin !== again) return '兩次輸入的新 PIN 不同。';
+      try { await api('/api/admin/pin', { pin, newPin }); return null; } catch (error) { return error.message; }
+    } });
+  if (answer) { toast('PIN 已更改'); await refresh(true); }
+};
 
 /** 重繪時沿用同一個輸入元件，保留使用者已輸入的文字或已選的檔案。 */
 const kept = new Map();
@@ -112,7 +140,7 @@ function livePage() {
     h('div', { class: 'row' }, h('a', { class: 'button', href: '/api/admin/export' }, '下載得獎 CSV'), h('a', { class: 'button', href: '/print.html?kind=results', target: '_blank' }, '列印得獎紀錄'), h('button', { onclick: () => { tab = 'backup'; refresh(); } }, '前往備份')));
   else main = h('section', { class: 'panel' },
     h('p', { class: 'muted' }, '目前投籃'), h('p', { class: 'who' }, current?.name),
-    current?.misses > 0 && h('p', {}, `已投失 ${current.misses} 球。`, current.misses >= 3 && !data.settings.fineStep ? '可在「簡報筆與設定」開啟細步長。' : ''),
+    current?.misses > 0 && h('p', {}, `已投失 ${current.misses} 球。`, current.misses >= 3 && !data.settings.fineStep ? '可在「設定」開啟細步長。' : ''),
     h('h3', {}, '代為操作'),
     h('div', { class: 'row' }, [['◀ 方向', 'direction', -1], ['方向 ▶', 'direction', 1], ['▲ 仰角', 'elevation', 1], ['▼ 仰角', 'elevation', -1]].map(([label, axis, delta]) => h('button', { onclick: send({ type: 'adjust', axis, delta }) }, label)), h('button', { class: 'primary', onclick: send({ type: 'shoot' }) }, '代投')),
     h('div', { class: 'row' },
@@ -145,12 +173,20 @@ async function manualAward() {
   if (answer) await command('/api/admin/manual-award', { prizeNo: Number(answer.prizeNo), reason: answer.reason });
 }
 
+const stageOnline = () => Date.now() - stageSeen < 4000;
+const go = id => () => { tab = id; binding = null; refresh(true); };
+const step = (done, title, detail, action, label = '前往') => h('li', { class: done ? 'done' : '' }, h('div', {}, h('b', {}, title), h('span', { class: done ? 'good' : 'muted' }, done ? `✓ ${detail}` : detail)), h('button', { class: 'small', 'aria-label': `${label}：${title}`, onclick: action }, label));
+
 function setupPanel() {
   const present = data.participants.filter(p => p.eligible).length;
   return h('section', { class: 'panel' }, h('h2', {}, '開始前準備'),
-    h('p', {}, `出席 ${present} 人，獎品 ${data.prizeCount} 個。`),
-    data.startProblems.length ? h('ul', { class: 'issues' }, data.startProblems.map(p => h('li', {}, p))) : h('p', { class: 'good' }, '資料已備妥，可以開始。'),
-    h('div', { class: 'row' }, h('button', { onclick: () => { tab = 'people'; refresh(); } }, '匯入人員'), h('button', { onclick: () => { tab = 'prizes'; refresh(); } }, '匯入獎品'), h('button', { onclick: editTitle }, '修改活動標題')),
+    h('ol', { class: 'steps' },
+      step(present > 0, '匯入人員', present > 0 ? `出席 ${present} 人` : '尚未匯入', go('people')),
+      step(data.prizeCount === 20, '匯入獎品', `目前 ${data.prizeCount} 個，需要 20 個`, go('prizes')),
+      step(!!data.settings.externalBackupDir, '設定 USB 備份（建議）', data.settings.externalBackupDir || '尚未設定', go('backup')),
+      step(stageOnline(), '開啟投影視窗', stageOnline() ? '已連線' : '尚未開啟', openStage, '開啟')),
+    data.startProblems.length ? h('div', { class: 'alert' }, h('b', {}, '還不能開始'), h('ul', { class: 'issues' }, data.startProblems.map(p => h('li', {}, p)))) : h('p', { class: 'good' }, '資料已備妥，可以開始。'),
+    h('div', { class: 'row' }, h('button', { onclick: go('settings') }, '測試簡報筆'), h('button', { onclick: editTitle }, '修改活動標題')),
     h('button', { class: 'primary big', disabled: data.startProblems.length > 0, onclick: start }, '正式開始'));
 }
 
@@ -353,10 +389,7 @@ function settingsPage() {
     choice('步長', 'fineStep', [[false, '一般'], [true, '細步長（0.5°，較好瞄準）']])),
   h('section', { class: 'panel' }, h('h2', {}, '聲音'), choice('音效', 'sound', [[true, '開啟'], [false, '靜音']]),
     h('label', { class: 'field' }, h('span', {}, '音量'), h('input', { type: 'range', min: '0', max: '1', step: '0.05', value: settings.volume, onchange: e => saveSettings({ volume: Number(e.target.value) }) }))),
-  h('section', { class: 'panel' }, h('h2', {}, '主持人 PIN'), h('div', {}, h('button', { onclick: async () => {
-    const answer = await ask({ title: '更改 PIN', fields: [{ name: 'pin', label: '目前的 PIN', type: 'password', required: true }, { name: 'newPin', label: '新的 PIN（6 個字元以上）', type: 'password', required: true }], ok: '更改' });
-    if (answer) simple('/api/admin/pin', answer, 'PIN 已更改');
-  } }, '更改 PIN')))))];
+  h('section', { class: 'panel' }, h('h2', {}, '主持人 PIN'), h('p', { class: 'muted' }, '登入主持人頁時使用，只存在這台電腦。'), h('div', {}, h('button', { onclick: changePin }, '更改 PIN')))))];
 }
 
 // ───────── 版面 ─────────
@@ -370,6 +403,7 @@ function render(force = false) {
   const { session: s } = data, pages = { live: livePage, people: peoplePage, prizes: prizesPage, awards: awardsPage, backup: backupPage, settings: settingsPage };
   app.replaceChildren(
     h('header', { class: 'top' }, h('h1', {}, s.title), h('span', { class: `badge ${s.mode}` }, s.mode === 'practice' ? '練習' : '正式'), h('span', {}, s.paused ? '暫停中' : STATUS[s.status]), modeButton(),
+      h('button', { onclick: changePin }, '更改 PIN'),
       h('button', { onclick: async () => { await api('/api/host/sign-out', {}); location.reload(); } }, '登出')),
     h('nav', {}, Object.entries(TABS).map(([id, label]) => h('button', { 'aria-current': tab === id ? 'page' : null, onclick: () => { tab = id; binding = null; refresh(true); } }, label))),
     h('main', { class: 'page' },
@@ -402,8 +436,12 @@ async function login() {
     if (!configured && pin.value !== again.value) return fail('兩次輸入的 PIN 不同。');
     try { await api(configured ? '/api/host/sign-in' : '/api/host/setup', { pin: pin.value }); await refresh(true); }
     catch (error) { fail(error.message); pin.select(); }
-  } }, h('h1', {}, '神射摸彩王'), h('p', {}, configured ? '請輸入主持人 PIN。' : '第一次使用，請設定主持人 PIN。至少 6 個字元，只存在這台電腦。'),
-  h('label', { class: 'field' }, h('span', {}, 'PIN'), pin), !configured && h('label', { class: 'field' }, h('span', {}, '再輸入一次'), again), message, h('button', { class: 'primary' }, configured ? '登入' : '設定並進入'))));
+  } }, h('p', { class: 'muted' }, '神射摸彩王・主持人頁'), h('h1', {}, configured ? '輸入主持人 PIN' : '設定主持人 PIN'),
+  h('p', {}, configured ? '輸入這台電腦上設定過的 PIN。' : '第一次使用，請自訂一組 PIN。之後每次開啟主持人頁都要輸入，避免其他人操作或看到獎品。'),
+  !configured && h('p', { class: 'muted' }, PIN_RULE),
+  h('label', { class: 'field' }, h('span', {}, configured ? 'PIN' : '自訂 PIN'), pin), !configured && h('label', { class: 'field' }, h('span', {}, '再輸入一次'), again), showPin([pin, again]), message, h('button', { class: 'primary' }, configured ? '登入' : '設定並進入'),
+  configured ? h('details', {}, h('summary', {}, '忘記 PIN？'), h('ol', {}, h('li', {}, '關閉黑色的程式視窗。'), h('li', {}, '打開程式資料夾裡的 data 資料夾，只刪除 host-auth.json 這個檔案。'), h('li', {}, '重新執行程式，就能設定新的 PIN。')), h('p', { class: 'muted' }, '人員、獎品與得獎紀錄都不受影響。請勿刪除 data 裡的其他檔案。'))
+    : h('p', { class: 'muted' }, '請自行記下 PIN。它只存在這台電腦，開發人員也查不到；登入後可在右上角更改。'))));
   pin.focus();
 }
 

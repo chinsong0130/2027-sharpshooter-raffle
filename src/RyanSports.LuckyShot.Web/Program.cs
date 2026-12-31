@@ -12,12 +12,19 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = ar
 var config = builder.Configuration.GetSection("LuckyShot");
 var testing = builder.Environment.IsEnvironment("Testing");
 
-DataPaths paths;
+DataPaths? paths = null;
 FileStream? instanceLock = null;
 try
 {
-    paths = new DataPaths(config["DataDir"] is { Length: > 0 } d ? d : Path.Combine(AppContext.BaseDirectory, "data"), testing);
+    paths = new DataPaths(config["DataDir"] is { Length: > 0 } d ? d : DataPaths.DefaultRoot(AppContext.BaseDirectory), testing);
     if (!testing) instanceLock = new FileStream(Path.Combine(paths.Root, "instance.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+}
+catch (IOException) when (paths is not null && RunningUrl(paths) is { } running)
+{
+    // 再按一次啟動檔時，直接回到正在執行的主持人頁。
+    Console.WriteLine($"神射摸彩王已經在執行：{running}");
+    if (!config.GetValue("NoBrowser", false)) OpenBrowser(running);
+    return 0;
 }
 catch (Exception e) when (e is InvalidOperationException or IOException or UnauthorizedAccessException)
 {
@@ -89,11 +96,13 @@ if (!testing)
     var url = $"http://127.0.0.1:{port}/admin.html";
     app.Lifetime.ApplicationStarted.Register(() =>
     {
+        try { File.WriteAllText(UrlFile(paths), url); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         Console.WriteLine($"神射摸彩王已啟動：{url}");
+        if (!app.Services.GetRequiredService<HostAuth>().IsConfigured) Console.WriteLine("第一次使用：請在自動開啟的網頁設定主持人 PIN。");
+        Console.WriteLine("不小心關掉網頁時，再執行一次程式就會重新開啟。");
         Console.WriteLine($"資料位置：{paths.Root}");
         Console.WriteLine("活動期間請勿關閉這個視窗。");
-        if (!config.GetValue("NoBrowser", false))
-            try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch (Exception) { Console.WriteLine("無法自動開啟瀏覽器，請手動輸入上面的網址。"); }
+        if (!config.GetValue("NoBrowser", false)) OpenBrowser(url);
     });
 }
 app.Run();
@@ -101,6 +110,20 @@ return 0;
 
 // 發布後以程式所在位置為準，避免從其他資料夾啟動時找不到網頁檔案。
 static string ContentRoot() => Directory.Exists(Path.Combine(AppContext.BaseDirectory, "wwwroot")) ? AppContext.BaseDirectory : Directory.GetCurrentDirectory();
+
+static string UrlFile(DataPaths paths) => Path.Combine(paths.Root, "running-url.txt");
+
+static string? RunningUrl(DataPaths paths)
+{
+    try { return Uri.TryCreate(File.ReadAllText(UrlFile(paths)), UriKind.Absolute, out var u) && u is { Scheme: "http", Host: "127.0.0.1" } ? u.ToString() : null; }
+    catch (IOException) { return null; }
+}
+
+static void OpenBrowser(string url)
+{
+    try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
+    catch (Exception) { Console.WriteLine($"無法自動開啟瀏覽器，請手動輸入網址：{url}"); }
+}
 
 static bool IsFree(int port)
 {

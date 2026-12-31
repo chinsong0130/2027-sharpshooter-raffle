@@ -61,7 +61,7 @@ try {
   await until('恢復', () => stage.evaluate(() => document.querySelector('#notice').hidden));
 
   // 校正第三鍵：F5 拒絕，b 可用；代投由主持人頁送出。
-  await admin.click('nav >> text=簡報筆與設定');
+  await admin.click('nav >> text=設定');
   await admin.locator('tr:has-text("投籃") button').click();
   await admin.keyboard.press('KeyB');
   await until('按鍵已儲存', async () => (await server.state()).settings.keys.shoot.includes('KeyB'));

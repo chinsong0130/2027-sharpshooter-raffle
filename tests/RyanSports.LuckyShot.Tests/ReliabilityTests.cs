@@ -249,6 +249,11 @@ public class SecurityTests
     public void Temp_folder_is_refused() =>
         Assert.Throws<InvalidOperationException>(() => new DataPaths(Path.Combine(Path.GetTempPath(), "x")));
 
+    [Theory] // 發布版的資料在啟動檔旁，不在 app 裡面
+    [InlineData(@"D:\摸彩\app\")]
+    [InlineData(@"D:\摸彩\")]
+    public void Data_lives_beside_the_launcher(string programDir) => Assert.Equal(@"D:\摸彩\data", DataPaths.DefaultRoot(programDir));
+
     [Fact]
     public async Task Prize_image_is_checked_and_only_public_after_award()
     {
