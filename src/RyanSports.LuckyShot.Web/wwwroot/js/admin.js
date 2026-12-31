@@ -231,6 +231,12 @@ function backupPanel() {
 
 // ───────── 人員與獎品 ─────────
 
+/** 目前已有的資料與重新匯入會失去的內容；尚無資料時為 null。 */
+function overwrites(kind) {
+  if (kind === 'participants') return data.participants.length ? { count: `${data.participants.length} 位人員`, lost: '目前的名單會整份換掉，調整過的出場順序與缺席標記也會清除。' } : null;
+  return data.prizeCount ? { count: `${data.prizeCount} 個獎品`, lost: '目前的獎品會整份換掉。檔案裡沒有填照片檔名的獎品，之前上傳的照片需要重新上傳。' } : null;
+}
+
 function importPanel(kind) {
   const label = kind === 'participants' ? '人員' : '獎品';
   if (data.session.mode !== 'formal') return h('section', { class: 'panel' }, h('p', {}, '練習場次使用固定的模擬資料。切換到正式場次後才能匯入。'), modeButton());
@@ -239,6 +245,7 @@ function importPanel(kind) {
   const file = keep(`file-${kind}`, () => h('input', { type: 'file', accept: '.xlsx,.csv', 'aria-label': `選擇${label}檔案` }));
   const show = async request => { try { preview = { kind, ...(await request()) }; } catch (error) { preview = null; toast(error.message); } render(true); };
   return h('section', { class: 'panel' }, h('h2', {}, `匯入${label}`),
+    overwrites(kind) && h('div', { class: 'alert' }, h('b', {}, `目前已有 ${overwrites(kind).count}，重新匯入會覆蓋`), h('p', {}, `${overwrites(kind).lost}請匯入完整的檔案，不要只放有異動的部分。`)),
     h('div', { class: 'row' }, h('span', {}, '空白範本：'), h('a', { href: `/api/admin/template/${kind}.xlsx` }, 'Excel'), h('a', { href: `/api/admin/template/${kind}.csv` }, 'CSV')),
     h('div', { class: 'row' }, file, h('button', { onclick: () => { if (!file.files[0]) return toast('請先選擇檔案。'); const form = new FormData(); form.append('file', file.files[0]); show(() => api(`/api/admin/import/preview/${kind}`, form)); } }, '檢查檔案')),
     text, h('div', {}, h('button', { onclick: () => show(() => api('/api/admin/import/paste', { kind, text: text.value })) }, '檢查貼上的內容')),
@@ -246,7 +253,7 @@ function importPanel(kind) {
 }
 
 function previewPanel(label) {
-  const shown = preview, items = preview.participants ?? preview.prizes ?? [], issue = i => h('li', {}, i.line ? `第 ${i.line} 行：` : '', i.message);
+  const shown = preview, old = overwrites(preview.kind), items = preview.participants ?? preview.prizes ?? [], issue = i => h('li', {}, i.line ? `第 ${i.line} 行：` : '', i.message);
   return h('div', { class: 'panel' }, h('h3', {}, `預覽：${items.length} 筆`),
     preview.errors.length > 0 && h('div', { class: 'alert bad' }, h('b', {}, '有錯誤，尚未匯入。請修正後再檢查一次。'), h('ul', { class: 'issues' }, preview.errors.map(issue))),
     preview.warnings.length > 0 && h('div', { class: 'alert' }, h('ul', { class: 'issues' }, preview.warnings.map(issue))),
@@ -255,9 +262,18 @@ function previewPanel(label) {
       : table(['號碼', '獎品', '照片', '備註'], items.map(p => [p.no, p.name, p.imageFile, p.remark]))),
     preview.token && h('div', { class: 'row' }, h('button', { class: 'primary', onclick: async () => {
       if (preview.warnings.length && !await ask({ title: '確認同名人員', text: '這些人確實是不同的球友嗎？系統會以識別碼區分。', ok: '是不同的人' })) return;
+      if (old) {
+        let change = '';
+        if (shown.participants) {
+          const before = data.participants.map(p => p.name), after = shown.participants.map(p => p.name);
+          const added = after.filter(n => !before.includes(n)), removed = before.filter(n => !after.includes(n));
+          change = added.length || removed.length ? `${added.length ? `新增：${added.join('、')}。` : ''}${removed.length ? `移除：${removed.join('、')}。` : ''}` : '姓名與目前的名單相同。';
+        }
+        if (!await ask({ title: `覆蓋目前的 ${old.count}？`, text: `${old.lost}${change}這個動作無法復原。`, ok: '覆蓋並匯入' })) return;
+      }
       const result = await command('/api/admin/import/commit', { targetId: shown.token, flag: shown.warnings.length > 0 }, `已匯入${label}`);
       if (!result?.error) { kept.delete(`text-${shown.kind}`); kept.delete(`file-${shown.kind}`); if (preview === shown) preview = null; prizes = null; await refresh(); }
-    } }, `確認匯入，取代目前的${label}`), h('button', { onclick: () => { preview = null; render(true); } }, '取消')));
+    } }, old ? `確認匯入，覆蓋目前的${label}` : '確認匯入'), h('button', { onclick: () => { preview = null; render(true); } }, '取消')));
 }
 
 const table = (head, rows) => h('table', {}, h('thead', {}, h('tr', {}, head.map(x => h('th', {}, x)))), h('tbody', {}, rows.map(r => r instanceof Node ? r : h('tr', {}, r.map(c => h('td', {}, c ?? ''))))));

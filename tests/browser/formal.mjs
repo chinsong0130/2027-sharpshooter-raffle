@@ -49,8 +49,25 @@ try {
   await admin.evaluate(() => { const c = new BroadcastChannel('luckyshot'); c.postMessage({ type: 'pong' }); c.close(); });
   await sleep(1800);
   await admin.click('text=檢查貼上的內容');
-  await admin.click('text=確認匯入，取代目前的人員');
+  await admin.click('button:text-is("確認匯入")');
   await admin.waitForSelector('td:has-text("測試員20")');
+  // 重新匯入要提醒會覆蓋；取消時資料不變。
+  await admin.waitForSelector('text=目前已有 20 位人員，重新匯入會覆蓋');
+  await admin.fill('textarea', '測試員01\n替補員');
+  await admin.click('text=檢查貼上的內容');
+  await admin.click('text=確認匯入，覆蓋目前的人員');
+  await admin.waitForSelector('dialog >> text=新增：替補員。移除：測試員');
+  await admin.screenshot({ path: output + '/admin-overwrite.png' });
+  await admin.click('dialog >> text=取消');
+  check((await admin.locator('td:has-text("測試員20")').count()) === 1, '取消後名單不應改變');
+  await admin.click('text=確認匯入，覆蓋目前的人員');
+  await admin.click('text=覆蓋並匯入');
+  await admin.waitForSelector('text=目前已有 2 位人員');
+  await admin.fill('textarea', Array.from({ length: 20 }, (_, i) => `測試員${String(i + 1).padStart(2, '0')}`).join('\n'));
+  await admin.click('text=檢查貼上的內容');
+  await admin.click('text=確認匯入，覆蓋目前的人員');
+  await admin.click('text=覆蓋並匯入');
+  await admin.waitForSelector('text=目前已有 20 位人員');
   await admin.click('nav >> text=獎品');
   await admin.fill('textarea', 'PrizeNo,PrizeName\n1,測試\n1,<待填>');
   await admin.click('text=檢查貼上的內容');
@@ -58,7 +75,7 @@ try {
   check(await admin.locator('text=確認匯入').count() === 0, '有錯誤時不應可匯入');
   await admin.fill('textarea', 'PrizeNo,PrizeName\n' + Array.from({ length: 20 }, (_, i) => `${i + 1},機密獎品${i + 1}${i === 4 ? '名稱特別長用來檢查投影換行是否正常顯示' : ''}`).join('\n'));
   await admin.click('text=檢查貼上的內容');
-  await admin.click('text=確認匯入，取代目前的獎品');
+  await admin.click('button:text-is("確認匯入")');
   await until('獎品已匯入', () => admin.evaluate(() => document.querySelector('textarea')?.value === ''));
   await admin.click('nav >> text=主控台');
   await admin.click('text=正式開始');
