@@ -127,13 +127,13 @@ function openStage() {
 /** 把鍵盤焦點交還投影視窗，簡報筆才能直接操作。 */
 const focusStage = () => { if (stageWindow && !stageWindow.closed) stageWindow.focus(); };
 
-async function advance(delivered) {
+async function advance() {
   focusStage();
-  const result = await command('/api/game/advance', { flag: delivered });
+  const result = await command('/api/game/advance', { flag: true });
   if (result?.error?.code === 'backup_failed') {
     window.focus();
     const answer = await ask({ title: '備份失敗，仍要繼續嗎？', text: '得獎結果已存入這台電腦的資料庫，但最新備份沒有成功。建議先排除問題再按「立即備份」。', fields: [{ name: 'reason', label: '接受風險的原因', required: true }], ok: '接受風險並繼續' });
-    if (answer) { focusStage(); await command('/api/game/advance', { flag: delivered, reason: answer.reason }); }
+    if (answer) { focusStage(); await command('/api/game/advance', { flag: true, reason: answer.reason }); }
   }
 }
 
@@ -149,8 +149,8 @@ function livePage() {
   else if (pending) main = h('section', { class: 'panel' },
     h('h2', {}, `${pending.winner} 得獎`),
     h('div', { class: 'award' }, h('b', {}, two(pending.prizeNo)), h('strong', {}, pending.prizeName), h('span', { class: 'muted' }, SOURCE[pending.source])),
-    h('p', {}, '核對號碼與實物，交給球友後再進下一位。'),
-    h('div', { class: 'row' }, h('button', { class: 'primary big', onclick: () => advance(true) }, '已交付，下一位'), h('button', { onclick: () => advance(false) }, '稍後交付，先下一位')),
+    h('p', {}, '核對號碼與實物，交給球友並確認後，才會進入下一位。'),
+    h('div', { class: 'row' }, h('button', { class: 'primary big', onclick: advance }, '已交付，下一位')),
     h('div', { class: 'row' }, h('button', { class: 'small', onclick: send({ type: 'skip' }) }, '跳過動畫'), h('button', { class: 'small', onclick: send({ type: 'replay', awardId: pending.id }) }, '重播揭曉'), undoButton(pending)));
   else if (s.status === 'Completed') main = h('section', { class: 'panel' }, h('h2', {}, '全場完成'),
     h('p', {}, `共 ${data.awards.filter(a => !a.voidAt).length} 位得獎，${data.awards.filter(a => !a.voidAt && !a.deliveredAt).length} 份尚未交付，${data.remaining.length} 個獎項沒有開出。`),
@@ -161,13 +161,13 @@ function livePage() {
     h('h3', {}, '代為操作'),
     h('div', { class: 'row' }, [['◀ 方向', 'direction', -1], ['方向 ▶', 'direction', 1], ['▲ 仰角', 'elevation', 1], ['▼ 仰角', 'elevation', -1]].map(([label, axis, delta]) => h('button', { onclick: send({ type: 'adjust', axis, delta }) }, label)), h('button', { class: 'primary', onclick: send({ type: 'shoot' }) }, '代投')),
     h('div', { class: 'row' },
-      h('button', { onclick: () => correct('defer', `${current.name} 延後到最後一位？`, { targetId: current.id }) }, '延後這位'),
-      h('button', { onclick: () => correct('absent', `將 ${current.name} 標記為缺席？`, { targetId: current.id }, { text: '這位球友不會再被叫到，之後仍可恢復出席。' }) }, '標記缺席'),
+      h('button', { disabled: !!data.switchBlocked, onclick: () => defer(current) }, '延後至最後'),
+      h('button', { disabled: !!data.switchBlocked, onclick: () => absent(current) }, '標記缺席'),
       h('button', { onclick: manualAward }, '手動備援選號')));
 
   return [
     h('div', { class: 'cols' },
-      h('div', { class: 'col' }, main),
+      h('div', { class: 'col' }, main, s.started && rosterPanel()),
       h('div', { class: 'col' },
         h('section', { class: 'panel' }, h('h2', {}, '投影'),
           Date.now() - stageSeen < 4000 ? h('p', { class: 'good' }, '投影視窗已連線') : h('p', {}, '投影視窗尚未開啟。'),
@@ -178,6 +178,43 @@ function livePage() {
           s.status !== 'Completed' && h('button', { onclick: () => command('/api/admin/pause', { flag: !s.paused }, s.paused ? '已繼續' : '已暫停') }, s.paused ? '繼續遊戲' : '暫停遊戲')),
         backupPanel())),
   ];
+}
+
+const defer = p => correct('defer', `${p.name} 延後到最後一位？`, { targetId: p.id });
+const absent = p => correct('absent', `將 ${p.name} 標記為缺席？`, { targetId: p.id }, { text: '這位球友不會再被叫到，之後仍可恢復出席。' });
+const present = p => correct('present', `${p.name} 恢復出席？`, { targetId: p.id }, { text: '會排到最後一位。' });
+
+let selecting = false;
+/** 指定目前投籃者。連點只會送出一次。 */
+async function select(p) {
+  if (selecting) return;
+  selecting = true;
+  focusStage();
+  try { await command('/api/admin/correction', { kind: 'select', targetId: p.id, reason: '主持人指定投籃順序' }, `輪到 ${p.name}`); }
+  finally { selecting = false; }
+}
+
+/** 人員與得獎紀錄合併成同一張表。 */
+function rosterPanel() {
+  const { session: s, participants, switchBlocked: blocked } = data, valid = new Map(data.awards.filter(a => !a.voidAt).map(a => [a.code, a]));
+  const finished = participants.filter(p => valid.get(p.code)?.deliveredAt).length;
+  return h('section', { class: 'panel roster' },
+    h('div', { class: 'row' }, h('h2', {}, '球友與得獎'), h('span', { class: 'muted' }, `已完成 ${finished} / ${participants.filter(p => p.eligible || p.done).length}`)),
+    s.status !== 'Completed' && (blocked ? h('p', { class: 'alert', role: 'status' }, blocked) : h('p', { class: 'muted' }, '按「指定投籃」可讓任一位等待中的球友先投，其他人的順序不變。')),
+    h('div', { class: 'scroll' }, table(['順序', '球友', '狀態', '號碼', '獎品', '交付', ''], participants.map((p, i) => {
+      const award = valid.get(p.code), status = p.isCurrent ? ['now', '目前投籃'] : p.done ? ['done', '已完成'] : !p.eligible ? ['off', '缺席'] : ['', '等待'];
+      return h('tr', { class: p.isCurrent ? 'current' : '' },
+        h('td', {}, i + 1), h('td', {}, h('b', {}, p.name)), h('td', {}, h('span', { class: `state ${status[0]}` }, status[1])),
+        h('td', { class: 'no' }, award ? two(award.prizeNo) : '—'), h('td', {}, award?.prizeName ?? '—'),
+        h('td', {}, !award ? '—' : award.deliveredAt ? h('span', { class: 'good' }, '已交付') : award.id === data.pendingAwardId ? '待確認' : '未交付'),
+        h('td', {}, h('div', { class: 'row' }, p.done
+          ? award && !award.deliveredAt && award.id !== data.pendingAwardId && h('button', { class: 'small', onclick: () => command('/api/admin/correction', { kind: 'deliver', targetId: award.id, reason: '主持人確認交付' }, '已記錄交付') }, '確認交付')
+          : !p.eligible ? h('button', { class: 'small', disabled: !!blocked, onclick: () => present(p) }, '恢復出席')
+            : !p.isCurrent && [
+              h('button', { class: 'small pick', disabled: !!blocked, 'aria-label': `指定 ${p.name} 投籃`, onclick: () => select(p) }, '指定投籃'),
+              h('button', { class: 'small', disabled: !!blocked, 'aria-label': `${p.name} 延後至最後`, onclick: () => defer(p) }, '延後'),
+              h('button', { class: 'small', disabled: !!blocked, 'aria-label': `${p.name} 標記缺席`, onclick: () => absent(p) }, '缺席')])));
+    }))));
 }
 
 function undoButton(award) {
@@ -272,7 +309,7 @@ function previewPanel(label) {
         if (!await ask({ title: `覆蓋目前的 ${old.count}？`, text: `${old.lost}${change}這個動作無法復原。`, ok: '覆蓋並匯入' })) return;
       }
       const result = await command('/api/admin/import/commit', { targetId: shown.token, flag: shown.warnings.length > 0 }, `已匯入${label}`);
-      if (!result?.error) { kept.delete(`text-${shown.kind}`); kept.delete(`file-${shown.kind}`); if (preview === shown) preview = null; prizes = null; await refresh(); }
+      if (!result?.error) { kept.delete(`text-${shown.kind}`); kept.delete(`file-${shown.kind}`); if (preview === shown) preview = null; prizes = null; await refresh(true); }
     } }, old ? `確認匯入，覆蓋目前的${label}` : '確認匯入'), h('button', { onclick: () => { preview = null; render(true); } }, '取消')));
 }
 
@@ -291,7 +328,7 @@ function peoplePage() {
         h('button', { class: 'small', onclick: () => command('/api/admin/setup', { kind: 'attendance', targetId: p.id, flag: !p.eligible }) }, p.eligible ? '標記缺席' : '恢復出席'),
       ] : s.started && [
         h('button', { class: 'small', onclick: () => correct('rename', '更正姓名', { targetId: p.id }, { text: '只更正顯示文字，不影響得獎結果。', fields: [{ name: 'text', label: '正確姓名', value: p.name, required: true }] }) }, '更正姓名'),
-        !p.done && (p.eligible ? h('button', { class: 'small', onclick: () => correct('absent', `將 ${p.name} 標記為缺席？`, { targetId: p.id }) }, '標記缺席') : h('button', { class: 'small', onclick: () => correct('present', `${p.name} 恢復出席？`, { targetId: p.id }, { text: '會排到最後一位。' }) }, '恢復出席')),
+        !p.done && (p.eligible ? h('button', { class: 'small', disabled: !!data.switchBlocked, onclick: () => absent(p) }, '標記缺席') : h('button', { class: 'small', disabled: !!data.switchBlocked, onclick: () => present(p) }, '恢復出席')),
       ])))))) : h('p', { class: 'muted' }, '尚未匯入人員。'))];
 }
 
@@ -439,7 +476,7 @@ function render(force = false) {
     h('header', { class: 'top' }, h('h1', {}, s.title), h('span', { class: `badge ${s.mode}` }, s.mode === 'practice' ? '練習' : '正式'), h('span', {}, s.paused ? '暫停中' : STATUS[s.status]), modeButton(),
       data.pinOn && h('button', { onclick: async () => { await api('/api/host/sign-out', {}); location.reload(); } }, '登出')),
     h('nav', {}, Object.entries(TABS).map(([id, label]) => h('button', { 'aria-current': tab === id ? 'page' : null, onclick: () => { tab = id; binding = null; refresh(true); } }, label))),
-    h('main', { class: 'page' },
+    h('main', { class: `page ${tab === 'live' ? 'live' : ''}` },
       data.fault && h('div', { class: 'alert bad' }, h('b', {}, data.fault), h('div', {}, h('button', { onclick: () => simple('/api/admin/storage/recheck', {}, '儲存裝置正常，可以繼續') }, '重新檢查儲存裝置'))),
       data.unfinishedFormal && h('div', { class: 'alert' }, h('b', {}, '正式場次尚未完成，目前顯示的是練習。'), h('div', {}, modeButton())),
       pages[tab]()));

@@ -229,3 +229,152 @@ public class CorrectionTests
         Assert.Equal(16, (await h.State()).GetProperty("remaining").GetArrayLength());
     }
 }
+
+public class QueueTests
+{
+    private const string Path = "/api/admin/correction";
+    private static async Task<JsonElement[]> People(Host h) => (await h.Overview()).GetProperty("participants").EnumerateArray().ToArray();
+    private static string Id(JsonElement p) => p.GetProperty("id").GetString()!;
+    private static async Task<string[]> Order(Host h) => (await People(h)).Select(Id).ToArray();
+    private static async Task<CommandRequest> Pick(Host h, string id, string kind = "select") => await h.Command(kind) with { TargetId = id, Reason = "測試" };
+    private static async Task<string?> Error(Host h, CommandRequest r) { var (status, body) = await h.Post(Path, r); Assert.Equal(409, status); return body.GetProperty("error").GetString(); }
+
+    [Fact]
+    public async Task Selected_player_shoots_next_and_others_keep_their_order()
+    {
+        using var h = new Host();
+        await h.StartFormal();
+        await h.Play(2);
+        var before = await h.State();
+        var order = await Order(h);
+        await h.Ok(Path, await Pick(h, order[9]));
+
+        var state = await h.State();
+        Assert.Equal(order[9], Id(state.GetProperty("current")));
+        Assert.Equal((await People(h)).Single(p => Id(p) == order[2]).GetProperty("name").GetString(), state.GetProperty("next").GetProperty("name").GetString());
+        foreach (var key in new[] { "layout", "remaining", "participants" }) Assert.Equal(before.GetProperty(key).ToString(), state.GetProperty(key).ToString());
+        string[] expected = [order[0], order[1], order[9], .. order[2..9], .. order[10..]];
+        Assert.Equal(expected, await Order(h));
+
+        // 得獎綁定到被指定的人，之後回到原本的下一位；重新啟動後不變。
+        await h.ShootHit();
+        Assert.Equal((await People(h)).Single(p => Id(p) == order[9]).GetProperty("name").GetString(), (await h.State()).GetProperty("pending").GetProperty("winner").GetString());
+        await h.Advance();
+        Assert.Equal(order[2], Id((await h.State()).GetProperty("current")));
+        using var restarted = new Host(h.Dir);
+        Assert.Equal((await h.State()).ToString(), (await restarted.State()).ToString());
+        var audit = await h.Http.GetStringAsync("/api/admin/audit");
+        Assert.Contains("correct-select", audit);
+    }
+
+    [Fact]
+    public async Task Repeated_stale_and_invalid_selections_change_nothing()
+    {
+        using var h = new Host();
+        await h.StartFormal();
+        await h.Play(1);
+        var order = await Order(h);
+        var request = await Pick(h, order[5]);
+        var first = await h.Ok(Path, request);
+        Assert.Equal(first.ToString(), (await h.Ok(Path, request)).ToString()); // 同一命令重送
+        Assert.Equal("version_conflict", await Error(h, request with { CommandId = Guid.NewGuid().ToString("N") }));
+        Assert.Equal("already_current", await Error(h, await Pick(h, order[5])));
+        Assert.Equal("done", await Error(h, await Pick(h, order[0])));
+        await h.Ok(Path, await Pick(h, order[7], "absent"));
+        Assert.Equal("absent", await Error(h, await Pick(h, order[7])));
+        Assert.Equal("absent", await Error(h, await Pick(h, order[7], "defer")));
+        Assert.Equal(400, (await h.Post(Path, await Pick(h, "nobody"))).Status);
+        Assert.Equal(order[5], Id((await h.State()).GetProperty("current")));
+        await h.Ok(Path, await Pick(h, order[7], "present"));
+        Assert.Equal(order[7], (await Order(h))[^1]);
+        await h.Ok(Path, await Pick(h, order[7]));
+        Assert.Equal(order[7], Id((await h.State()).GetProperty("current")));
+    }
+
+    [Fact]
+    public async Task Switching_is_blocked_in_flight_while_revealing_and_in_review()
+    {
+        using var h = new Host();
+        await h.StartFormal();
+        var order = await Order(h);
+        string[] kinds = ["select", "defer", "absent"];
+
+        await h.Ok("/api/game/shots", Host.Shot(await h.State(), hit: false));
+        foreach (var kind in kinds) Assert.Equal("in_flight", await Error(h, await Pick(h, order[3], kind)));
+        Assert.Equal(JsonValueKind.String, (await h.Overview()).GetProperty("switchBlocked").ValueKind);
+        h.Game.FlightEndsAt = 0;
+        Assert.Equal(JsonValueKind.Null, (await h.Overview()).GetProperty("switchBlocked").ValueKind);
+
+        await h.ShootHit();
+        foreach (var kind in kinds) Assert.Equal("revealing", await Error(h, await Pick(h, order[3], kind)));
+        Assert.Equal("not_delivered", (await h.Post("/api/game/advance", await h.Command())).Body.GetProperty("error").GetString());
+        await h.Advance();
+
+        await h.Ok(Path, await h.Command("review-open") with { Reason = "核對" });
+        foreach (var kind in kinds) Assert.Equal("review_locked", await Error(h, await Pick(h, order[3], kind)));
+        await h.Ok(Path, await h.Command("review-close") with { Reason = "完成" });
+        Assert.Equal(order, await Order(h));
+        await h.Ok(Path, await Pick(h, order[3]));
+    }
+
+    [Fact]
+    public async Task Selecting_and_shooting_at_the_same_time_has_one_winner()
+    {
+        using var h = new Host();
+        await h.StartFormal();
+        for (var round = 0; round < 8; round++)
+        {
+            var state = await h.State();
+            var current = Id(state.GetProperty("current"));
+            var target = (await People(h)).Last(p => !p.GetProperty("done").GetBoolean());
+            var pick = await Pick(h, Id(target));
+            var results = await Task.WhenAll(h.Post("/api/game/shots", Host.Shot(state)), h.Post(Path, pick));
+            Assert.Single(results, r => r.Status == 200);
+            var after = Id((await h.State()).GetProperty("current"));
+            Assert.Equal(results[0].Status == 200 ? current : Id(target), after);
+            if (results[0].Status != 200) await h.ShootHit();
+            await h.Advance();
+        }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task Random_jumps_defers_and_absences_still_give_one_prize_each(int seed)
+    {
+        var random = new Random(seed);
+        using var h = new Host();
+        await h.StartFormal();
+        for (var round = 0; (await h.State()).GetProperty("session").GetProperty("status").GetString() != "Completed"; round++)
+        {
+            Assert.True(round < 40);
+            var waiting = (await People(h)).Where(p => !p.GetProperty("done").GetBoolean() && p.GetProperty("eligible").GetBoolean()).ToArray();
+            var away = (await People(h)).Where(p => !p.GetProperty("eligible").GetBoolean()).ToArray();
+            if (waiting.Length > 1)
+            {
+                await h.Ok(Path, await Pick(h, Id(waiting[random.Next(1, waiting.Length)])));
+                if (random.Next(3) == 0) await h.Ok(Path, await Pick(h, Id((await h.State()).GetProperty("current")), "defer"));
+                if (random.Next(4) == 0) await h.Ok(Path, await Pick(h, Id((await h.State()).GetProperty("current")), "absent"));
+            }
+            if (away.Length > 0) await h.Ok(Path, await Pick(h, Id(away[0]), "present"));
+            var current = Id((await h.State()).GetProperty("current"));
+            await h.ShootHit();
+            if (random.Next(5) == 0)
+            {
+                // 撤銷後同一位重投。
+                await h.Ok(Path, await Pick(h, Id((await h.Overview()).GetProperty("awards")[0]), "undo-latest"));
+                Assert.Equal(current, Id((await h.State()).GetProperty("current")));
+                await h.ShootHit();
+            }
+            await h.Advance();
+        }
+        // 最後一輪才缺席的人回來補投。
+        foreach (var p in (await People(h)).Where(p => !p.GetProperty("eligible").GetBoolean())) { await h.Ok(Path, await Pick(h, Id(p), "present")); await h.Play(1); }
+        var valid = (await h.Overview()).GetProperty("awards").EnumerateArray().Where(a => a.GetProperty("voidAt").ValueKind == JsonValueKind.Null).ToArray();
+        Assert.Equal(20, valid.Length);
+        Assert.Equal(20, valid.Select(a => a.GetProperty("code").GetString()).Distinct().Count());
+        Assert.Equal(20, valid.Select(a => a.GetProperty("prizeNo").GetInt32()).Distinct().Count());
+        Assert.All(valid, a => Assert.Equal(JsonValueKind.String, a.GetProperty("deliveredAt").ValueKind));
+    }
+}

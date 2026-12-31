@@ -59,7 +59,7 @@ try {
 
   // 校正第三鍵：F5 拒絕，b 可用；代投由主持人頁送出。
   await admin.click('nav >> text=設定');
-  await admin.locator('tr:has-text("投籃") button').click();
+  await admin.locator('tr:has-text("重新指定"):has-text("投籃") button').click();
   await admin.keyboard.press('KeyB');
   await until('按鍵已儲存', async () => (await server.state()).settings.keys.shoot.includes('KeyB'));
   await admin.screenshot({ path: output + '/admin-settings.png', fullPage: true });

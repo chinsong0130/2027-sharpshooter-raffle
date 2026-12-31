@@ -35,6 +35,11 @@ public sealed class GameService
     /// <summary>僅供測試模擬提交前後中斷。</summary>
     internal Action<string>? TestHook { get; set; }
 
+    /// <summary>沒投進的球在投影上落地前的截止時間（TickCount64）。這段期間不可換人；命中時由「揭曉中」狀態保護。</summary>
+    internal long FlightEndsAt { get; set; }
+    private const int MissAnimationMs = 2500;
+    private bool InFlight => Environment.TickCount64 < FlightEndsAt;
+
     public GameService(DataPaths paths, SettingsStore settings, BackupService backups, ILogger<GameService> log)
     {
         (_paths, _settings, _backups, _log) = (paths, settings, backups, log);
@@ -178,6 +183,7 @@ public sealed class GameService
             remaining = prizes.Where(p => valid.All(a => a.PrizeId != p.Id)).Select(p => p.No).ToArray(),
             awards = awards.Select(a => View(a, participants, prizes)).Reverse().ToArray(),
             pendingAwardId = s.PendingRevealAwardId,
+            switchBlocked = SwitchProblem(s)?.Message,
             startProblems = s.Started ? [] : StartProblems(db, s),
             backup = new { last = _lastBackup, error = _backupError },
             fault = _fault,
@@ -344,6 +350,24 @@ public sealed class GameService
     private static bool Fits(LayoutRow? layout, IEnumerable<PrizeRow> available) =>
         layout is not null && layout.Slots.Select(s => s.PrizeNo).Order().SequenceEqual(available.Select(p => p.No).Order());
 
+    /// <summary>現在不能更換投籃球友的原因；可以更換時為 null。</summary>
+    private AppException? SwitchProblem(SessionRow s) =>
+        s.Status == Status.Revealing ? AppException.Conflict("revealing", "請先確認目前揭曉的獎項，再更換球友。")
+        : s.ReviewLocked ? AppException.Conflict("review_locked", "正在人工核對得獎紀錄，核對完成後才能更換球友。")
+        : InFlight ? AppException.Conflict("in_flight", "球還在飛，請等這一球結束再更換球友。")
+        : null;
+
+    /// <summary>把球友排到所有等待者的最前面，其餘人的相對順序不變。</summary>
+    private static ParticipantRow MoveToFront(SessionDb db, ParticipantRow target)
+    {
+        var done = db.Awards().Where(a => a.VoidAt is null).Select(a => a.ParticipantId).ToHashSet();
+        var order = db.Participants().Where(p => p.Id != target.Id).ToList();
+        var at = order.FindIndex(p => p.Eligible && !done.Contains(p.Id));
+        order.Insert(at < 0 ? order.Count : at, target);
+        for (var i = 0; i < order.Count; i++) if (order[i].DrawOrder != i + 1) db.Save(order[i] with { DrawOrder = i + 1 });
+        return target with { DrawOrder = order.IndexOf(target) + 1 };
+    }
+
     /// <summary>由有效得獎紀錄推導目前球友、布局與完成狀態。已有的布局仍適用時不會重新洗牌。</summary>
     private static void Recompute(SessionDb db, SessionRow s, string? preferredLayoutId = null)
     {
@@ -399,6 +423,7 @@ public sealed class GameService
         var shot = new ShotRow(SessionDb.NewId(), s.CurrentParticipantId!, layout.Id, r.Direction, r.Elevation, prize is null ? "Missed" : "Hit", prize?.Id, result.Trajectory);
         db.AddShot(shot, r.CommandId, s.Config);
         object? reveal = prize is null ? null : CommitAward(db, s, shot.Id, prize, "Shot");
+        FlightEndsAt = prize is null ? Environment.TickCount64 + (long)(result.Trajectory[^1].T * 1000) + MissAnimationMs : 0;
         return (null, new
         {
             shotId = shot.Id, outcome = shot.Outcome, trajectory = shot.Trajectory, hitPrizeNo = result.HitPrizeNo,
@@ -423,19 +448,20 @@ public sealed class GameService
         return Reveal(db, award, db.Participants(), db.Prizes());
     }
 
-    /// <summary>確認揭曉並進入下一輪。Flag 為 true 時代表實體獎品已交付。</summary>
+    /// <summary>主持人確認獎品已交付（Flag 必須為 true），才進入下一輪。</summary>
     public string Advance(CommandRequest r) => Execute(r.SessionId, r.CommandId, r.ExpectedStateVersion, "advance", r, "主持人", r.Reason, true, (db, s) =>
     {
         if (s.Status != Status.Revealing) throw AppException.Conflict("not_revealing", "目前沒有等待確認的獎項。");
+        if (!r.Flag) throw AppException.Conflict("not_delivered", "請先確認獎品已交付，才能進入下一位。");
         if (_backupError is not null)
         {
             if (string.IsNullOrWhiteSpace(r.Reason)) throw AppException.Conflict("backup_failed", _backupError);
             db.Audit("accept-backup-risk", r.CommandId, "主持人", null, null, r.Reason);
         }
         var award = s.PendingRevealAwardId!;
-        if (r.Flag) db.Deliver(award);
+        db.Deliver(award);
         Recompute(db, s, s.NextLayoutId);
-        return (null, new { awardId = award, delivered = r.Flag, status = s.Status, stateVersion = s.StateVersion });
+        return (null, new { awardId = award, delivered = true, status = s.Status, stateVersion = s.StateVersion });
     });
 
     public string ManualAward(CommandRequest r) => Execute(r.SessionId, r.CommandId, r.ExpectedStateVersion, "manual-award", r, "主持人", Reason(r), true, (db, s) =>
@@ -635,14 +661,29 @@ public sealed class GameService
             }
             case "defer" or "absent" or "present":
             {
-                if (s.Status == Status.Revealing) throw AppException.Conflict("revealing", "請先確認目前揭曉的獎項。");
+                if (SwitchProblem(s) is { } problem) throw problem;
                 var people = db.Participants();
                 var p = Find(people, r.TargetId);
                 if (db.Awards().Any(a => a.VoidAt is null && a.ParticipantId == p.Id)) throw AppException.Conflict("done", "這位球友已完成摸彩。");
+                if (r.Kind == "defer" && !p.Eligible) throw AppException.Conflict("absent", "這位球友目前缺席，請先恢復出席。");
                 var changed = r.Kind == "absent" ? p with { Eligible = false } : p with { Eligible = true, DrawOrder = people.Max(x => x.DrawOrder) + 1 };
                 db.Save(changed);
                 Recompute(db, s, s.CurrentLayoutId);
                 (before, after) = (new { p.Code, p.DrawOrder, p.Eligible }, new { changed.Code, changed.DrawOrder, changed.Eligible });
+                break;
+            }
+            case "select": // 指定為目前投籃者；籃框布局不變
+            {
+                if (SwitchProblem(s) is { } problem) throw problem;
+                var people = db.Participants();
+                var p = Find(people, r.TargetId);
+                if (db.Awards().Any(a => a.VoidAt is null && a.ParticipantId == p.Id)) throw AppException.Conflict("done", "這位球友已完成摸彩，不能再投籃。");
+                if (!p.Eligible) throw AppException.Conflict("absent", "這位球友目前缺席，請先恢復出席。");
+                if (p.Id == s.CurrentParticipantId) throw AppException.Conflict("already_current", "這位就是目前投籃的球友。");
+                var previous = people.Single(x => x.Id == s.CurrentParticipantId);
+                var moved = MoveToFront(db, p);
+                Recompute(db, s, s.CurrentLayoutId);
+                (before, after) = (new { current = previous.Code, p.Code, p.DrawOrder }, new { current = p.Code, p.Code, moved.DrawOrder });
                 break;
             }
             case "deliver":
@@ -661,7 +702,7 @@ public sealed class GameService
                 db.Void(a.Id, r.Reason!.Trim());
                 // 恢復該球友與原本的籃框布局。
                 var target = db.Participants().Single(p => p.Id == a.ParticipantId);
-                if (NextParticipant(db)?.Id != target.Id) db.Save(target with { DrawOrder = db.Participants().Min(p => p.DrawOrder) - 1 });
+                if (NextParticipant(db)?.Id != target.Id) MoveToFront(db, target);
                 Recompute(db, s, a.LayoutId);
                 (before, after) = (new { a.Id, a.ParticipantId, a.PrizeId }, new { voided = true, restoredLayout = s.CurrentLayoutId == a.LayoutId });
                 break;
@@ -799,6 +840,7 @@ public sealed class GameService
     {
         _app = next;
         _fault = null;
+        FlightEndsAt = 0;
         SaveApp();
         RefreshBackupState();
     }
