@@ -89,6 +89,7 @@ public class CoreTests
         foreach (var count in counts) Assert.InRange(count, 9600, 10400);
     }
 
+    // 舊範本有 ThemeTitle 欄，匯入時要能忽略。
     private static string PrizeCsv(Func<int, string>? row = null) => "PrizeNo,ThemeTitle,PrizeName,ImageFile,Remark\n" +
         string.Join("\n", Enumerable.Range(1, 20).Select(row ?? (i => $"{i},主題{i},測試獎品{i},,")));
 

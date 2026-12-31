@@ -148,7 +148,7 @@ function livePage() {
   if (!s.started) main = setupPanel();
   else if (pending) main = h('section', { class: 'panel' },
     h('h2', {}, `${pending.winner} 得獎`),
-    h('div', { class: 'award' }, h('b', {}, two(pending.prizeNo)), h('strong', {}, pending.prizeName), h('span', { class: 'muted' }, pending.theme || SOURCE[pending.source])),
+    h('div', { class: 'award' }, h('b', {}, two(pending.prizeNo)), h('strong', {}, pending.prizeName), h('span', { class: 'muted' }, SOURCE[pending.source])),
     h('p', {}, '核對號碼與實物，交給球友後再進下一位。'),
     h('div', { class: 'row' }, h('button', { class: 'primary big', onclick: () => advance(true) }, '已交付，下一位'), h('button', { onclick: () => advance(false) }, '稍後交付，先下一位')),
     h('div', { class: 'row' }, h('button', { class: 'small', onclick: send({ type: 'skip' }) }, '跳過動畫'), h('button', { class: 'small', onclick: send({ type: 'replay', awardId: pending.id }) }, '重播揭曉'), undoButton(pending)));
@@ -252,7 +252,7 @@ function previewPanel(label) {
     preview.warnings.length > 0 && h('div', { class: 'alert' }, h('ul', { class: 'issues' }, preview.warnings.map(issue))),
     h('div', { class: 'scroll' }, preview.participants
       ? table(['行', '識別碼', '姓名', '指定順序'], items.map(p => [p.line, p.code, p.name, p.drawOrder ?? '隨機']))
-      : table(['號碼', '主題', '獎品', '照片', '備註'], items.map(p => [p.no, p.theme, p.name, p.imageFile, p.remark]))),
+      : table(['號碼', '獎品', '照片', '備註'], items.map(p => [p.no, p.name, p.imageFile, p.remark]))),
     preview.token && h('div', { class: 'row' }, h('button', { class: 'primary', onclick: async () => {
       if (preview.warnings.length && !await ask({ title: '確認同名人員', text: '這些人確實是不同的球友嗎？系統會以識別碼區分。', ok: '是不同的人' })) return;
       const result = await command('/api/admin/import/commit', { targetId: shown.token, flag: shown.warnings.length > 0 }, `已匯入${label}`);
@@ -293,12 +293,12 @@ function prizesPage() {
     h('div', { class: 'row' }, h('h2', {}, '獎品對照表'), h('span', { class: locked ? 'good' : 'muted' }, locked ? `已鎖定（${time(data.session.startedAt)}）` : '正式開始後鎖定')),
     h('p', { class: 'muted' }, '內容只在這個頁面顯示。請確認這個視窗不在投影螢幕上。'),
     h('div', { class: 'row' }, h('button', { onclick: () => { showPrizes = !showPrizes; prizes = null; refresh(); } }, showPrizes ? '隱藏對照表' : '顯示對照表'), h('a', { class: 'button', href: '/print.html?kind=prizes', target: '_blank' }, '列印對照表')),
-    showPrizes && prizes && (prizes.items.length ? h('div', { class: 'scroll' }, table(['號碼', '主題', '獎品', '備註', '照片', ''], prizes.items.map(p => {
+    showPrizes && prizes && (prizes.items.length ? h('div', { class: 'scroll' }, table(['號碼', '獎品', '備註', '照片', ''], prizes.items.map(p => {
       const input = h('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp', hidden: true });
       input.addEventListener('change', upload(p.no, input));
-      return [two(p.no), p.theme, p.name, p.remark, p.imageReady ? h('img', { class: 'thumb', src: `/api/admin/prizes/${p.no}/image?${encodeURIComponent(p.imageFile)}`, alt: '' }) : p.imageFile ? '尚未上傳' : '無',
+      return [two(p.no), p.name, p.remark, p.imageReady ? h('img', { class: 'thumb', src: `/api/admin/prizes/${p.no}/image?${encodeURIComponent(p.imageFile)}`, alt: '' }) : p.imageFile ? '尚未上傳' : '無',
         data.session.mode === 'formal' && h('div', { class: 'row' }, input, h('button', { class: 'small', onclick: () => input.click() }, '上傳照片'),
-          locked && h('button', { class: 'small', onclick: async () => { await correct('prize-text', `更正 ${two(p.no)} 號的主題或備註`, { prizeNo: p.no }, { text: '獎品名稱已鎖定，不能更改。', fields: [{ name: 'text', label: '主題', value: p.theme }, { name: 'text2', label: '備註', value: p.remark }] }); prizes = null; refresh(); } }, '更正文字'))];
+          locked && h('button', { class: 'small', onclick: async () => { await correct('prize-text', `更正 ${two(p.no)} 號的備註`, { prizeNo: p.no }, { text: '獎品名稱已鎖定，不能更改。', fields: [{ name: 'text', label: '備註', value: p.remark }] }); prizes = null; refresh(); } }, '更正備註'))];
     }))) : h('p', {}, '尚未匯入獎品。')))];
 }
 

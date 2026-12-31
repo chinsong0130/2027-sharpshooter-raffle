@@ -52,11 +52,11 @@ try {
   await admin.click('text=確認匯入，取代目前的人員');
   await admin.waitForSelector('td:has-text("測試員20")');
   await admin.click('nav >> text=獎品');
-  await admin.fill('textarea', 'PrizeNo,ThemeTitle,PrizeName\n1,,測試\n1,,<待填>');
+  await admin.fill('textarea', 'PrizeNo,PrizeName\n1,測試\n1,<待填>');
   await admin.click('text=檢查貼上的內容');
   await admin.waitForSelector('text=有錯誤，尚未匯入');
   check(await admin.locator('text=確認匯入').count() === 0, '有錯誤時不應可匯入');
-  await admin.fill('textarea', 'PrizeNo,ThemeTitle,PrizeName\n' + Array.from({ length: 20 }, (_, i) => `${i + 1},測試主題${i + 1},機密獎品${i + 1}${i === 4 ? '名稱特別長用來檢查投影換行是否正常顯示' : ''}`).join('\n'));
+  await admin.fill('textarea', 'PrizeNo,PrizeName\n' + Array.from({ length: 20 }, (_, i) => `${i + 1},機密獎品${i + 1}${i === 4 ? '名稱特別長用來檢查投影換行是否正常顯示' : ''}`).join('\n'));
   await admin.click('text=檢查貼上的內容');
   await admin.click('text=確認匯入，取代目前的獎品');
   await until('獎品已匯入', () => admin.evaluate(() => document.querySelector('textarea')?.value === ''));
@@ -71,7 +71,8 @@ try {
   stage.on('response', async r => { if (r.url().includes('/api/session/state')) publicBodies.push(await r.text().catch(() => '')); });
   await stage.goto(server.url + '/stage.html');
   await enter(stage);
-  check(await stage.evaluate(() => document.body.dataset.renderer) === '3d', '應使用 3D 畫面');
+  // 3D 模組載入完成前會先用 2D 顯示，忙碌的電腦需要多等一下。
+  await until('3D 畫面載入', () => stage.evaluate(() => document.body.dataset.renderer === '3d'));
   await sleep(1500);
   const fps = await stage.evaluate(() => window.stageFps());
   await stage.screenshot({ path: output + '/stage-1080.png' });

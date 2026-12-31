@@ -5,7 +5,7 @@ namespace RyanSports.LuckyShot.Core;
 public sealed record ImportRow(int Line, IReadOnlyList<string> Cells);
 public sealed record ImportIssue(int Line, string Message);
 public sealed record ParticipantInput(int Line, string Code, string Name, int? DrawOrder);
-public sealed record PrizeInput(int Line, int No, string Theme, string Name, string ImageFile, string Remark);
+public sealed record PrizeInput(int Line, int No, string Name, string ImageFile, string Remark);
 public sealed record ImportResult<T>(IReadOnlyList<T> Items, IReadOnlyList<ImportIssue> Errors, IReadOnlyList<ImportIssue> Warnings);
 
 public static class Csv
@@ -117,15 +117,14 @@ public static class ImportValidator
     {
         var errors = new List<ImportIssue>();
         var items = new List<PrizeInput>();
-        var map = Header(rows, ["PrizeNo", "ThemeTitle", "PrizeName", "ImageFile", "Remark"], ["PrizeNo", "PrizeName"], errors);
+        var map = Header(rows, ["PrizeNo", "PrizeName", "ImageFile", "Remark"], ["PrizeNo", "PrizeName"], errors);
         if (map is null) return new([], errors, []);
         foreach (var row in rows.Skip(1))
         {
             if (!int.TryParse(Get(row, map, "PrizeNo"), out var no) || no is < 1 or > MaxCount)
                 errors.Add(new(row.Line, "PrizeNo 必須是 1 到 20 的整數。"));
-            var item = new PrizeInput(row.Line, no, Get(row, map, "ThemeTitle"), Get(row, map, "PrizeName"), Get(row, map, "ImageFile"), Get(row, map, "Remark"));
+            var item = new PrizeInput(row.Line, no, Get(row, map, "PrizeName"), Get(row, map, "ImageFile"), Get(row, map, "Remark"));
             CheckText(row.Line, "獎品名稱", item.Name, 60, true, errors);
-            CheckText(row.Line, "主題名稱", item.Theme, 40, false, errors);
             CheckText(row.Line, "備註", item.Remark, 200, false, errors);
             if (item.ImageFile != "" && !IsSafeImageName(item.ImageFile))
                 errors.Add(new(row.Line, "ImageFile 只能是 jpg、png 或 webp 檔名，不可含路徑或網址。"));

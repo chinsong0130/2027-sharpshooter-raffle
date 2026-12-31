@@ -8,7 +8,7 @@ const kinds = {
   async prizes() {
     const data = await api('/api/admin/prizes');
     return ['獎品對照表', data.locked ? `正式開始並鎖定於 ${time(data.startedAt)}，之後獎品與號碼不能更改。` : '尚未鎖定，正式開始前仍可更改。',
-      table(['號碼', '主題', '獎品', '備註'], data.items.map(p => [two(p.no), p.theme, p.name, p.remark])), data.title];
+      table(['號碼', '獎品', '備註'], data.items.map(p => [two(p.no), p.name, p.remark])), data.title];
   },
   async roster() {
     const data = await api('/api/admin/overview');
@@ -18,7 +18,7 @@ const kinds = {
   async results() {
     const data = await api('/api/admin/awards');
     return ['得獎紀錄', `列印時間 ${time(new Date())}`,
-      table(['號碼', '球友', '主題', '獎品', '分配時間', '交付'], data.items.filter(a => !a.voidAt).sort((a, b) => a.prizeNo - b.prizeNo).map(a => [two(a.prizeNo), a.winner, a.theme, a.prizeName, time(a.committedAt), a.deliveredAt ? '已交付' : '未交付'])),
+      table(['號碼', '球友', '獎品', '分配時間', '交付'], data.items.filter(a => !a.voidAt).sort((a, b) => a.prizeNo - b.prizeNo).map(a => [two(a.prizeNo), a.winner, a.prizeName, time(a.committedAt), a.deliveredAt ? '已交付' : '未交付'])),
       data.title + (data.mode === 'practice' ? '（練習）' : '')];
   },
 };

@@ -110,7 +110,6 @@ async function showReveal(reveal) {
   $('source').textContent = reveal.source === 'Manual' ? '手動備援' : '人工更正';
   $('winner').textContent = reveal.winner;
   $('prizeNo').textContent = two(reveal.prizeNo);
-  $('theme').textContent = reveal.theme;
   $('prizeName').textContent = reveal.prizeName;
   $('prizeName').classList.toggle('long', reveal.prizeName.length > 14);
   $('reveal').hidden = false;

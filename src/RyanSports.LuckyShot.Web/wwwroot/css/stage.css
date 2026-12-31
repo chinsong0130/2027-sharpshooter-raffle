@@ -53,7 +53,6 @@ button:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
 .source { align-self: start; background: var(--paper); color: var(--ink); font-weight: 800; padding: .1em .7em; }
 .winner { font-size: calc(var(--u) * 2.2); font-weight: 700; } .winner b { font-size: calc(var(--u) * 3.2); font-weight: 900; }
 .number { color: var(--gold); font-size: calc(var(--u) * 2.6); font-weight: 800; } .number b { font: 700 calc(var(--u) * 10) / .95 var(--num); margin-right: .1em; }
-.theme { font-size: calc(var(--u) * 2.2); font-weight: 700; color: var(--pale); }
 .prize { font-size: calc(var(--u) * 3.4); line-height: 1.25; font-weight: 900; overflow-wrap: anywhere; } .prize.long { font-size: calc(var(--u) * 2.4); }
 
 .results { position: absolute; inset: 0; background: var(--deep); padding: 2em 2.6em; display: flex; flex-direction: column; gap: 1.2em; }

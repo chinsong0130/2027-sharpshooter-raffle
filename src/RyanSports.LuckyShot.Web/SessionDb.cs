@@ -31,7 +31,7 @@ public sealed class SessionRow
 }
 
 public sealed record ParticipantRow(string Id, string Code, string Name, int DrawOrder, bool Eligible);
-public sealed record PrizeRow(string Id, int No, string Theme, string Name, string ImageFile, string Remark);
+public sealed record PrizeRow(string Id, int No, string Name, string ImageFile, string Remark);
 public sealed record LayoutRow(string Id, int Version, IReadOnlyList<LayoutSlot> Slots);
 public sealed record ShotRow(string Id, string ParticipantId, string LayoutId, double Direction, double Elevation, string Outcome, string? HitPrizeId, IReadOnlyList<TrajectoryPoint> Trajectory);
 public sealed record AwardRow(string Id, int Seq, string? ShotId, string ParticipantId, string PrizeId, string? LayoutId, string Source,
@@ -43,6 +43,7 @@ public sealed class SessionDb : IDisposable
     public const int SchemaVersion = 1;
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
+    // 還原時會逐字比對這份定義。Prize.ThemeTitle 已停用，保留欄位讓舊場次與舊備份能繼續使用。
     private const string Schema = """
         CREATE TABLE EventSession (Id TEXT PRIMARY KEY, Title TEXT NOT NULL, Mode TEXT NOT NULL CHECK (Mode IN ('practice','formal')), Status TEXT NOT NULL, StateVersion INTEGER NOT NULL, Paused INTEGER NOT NULL, ReviewLocked INTEGER NOT NULL, CurrentParticipantId TEXT, CurrentLayoutId TEXT, NextLayoutId TEXT, PendingRevealAwardId TEXT, ConfigSnapshot TEXT NOT NULL, CreatedAt TEXT NOT NULL, StartedAt TEXT, CompletedAt TEXT);
         CREATE TABLE Participant (Id TEXT PRIMARY KEY, SessionId TEXT NOT NULL REFERENCES EventSession(Id), ParticipantCode TEXT NOT NULL COLLATE NOCASE, DisplayName TEXT NOT NULL, DrawOrder INTEGER NOT NULL, EligibilityStatus TEXT NOT NULL CHECK (EligibilityStatus IN ('Eligible','Absent')));
@@ -159,17 +160,17 @@ public sealed class SessionDb : IDisposable
         ("$n", p.Name), ("$o", p.DrawOrder), ("$e", p.Eligible ? "Eligible" : "Absent"), ("$id", p.Id));
 
     public List<PrizeRow> Prizes() => Query("SELECT * FROM Prize ORDER BY PrizeNo", r =>
-        new PrizeRow(Str(r, "Id"), Int(r, "PrizeNo"), Str(r, "ThemeTitle"), Str(r, "PrizeName"), Str(r, "ImageFile"), Str(r, "Remark")));
+        new PrizeRow(Str(r, "Id"), Int(r, "PrizeNo"), Str(r, "PrizeName"), Str(r, "ImageFile"), Str(r, "Remark")));
 
     public void ReplacePrizes(IEnumerable<PrizeRow> rows)
     {
         Run("DELETE FROM Prize");
         foreach (var p in rows)
-            Run("INSERT INTO Prize VALUES ($id,$s,$no,$t,$n,$i,$r)", ("$id", p.Id), ("$s", SessionId), ("$no", p.No), ("$t", p.Theme), ("$n", p.Name), ("$i", p.ImageFile), ("$r", p.Remark));
+            Run("INSERT INTO Prize VALUES ($id,$s,$no,'',$n,$i,$r)", ("$id", p.Id), ("$s", SessionId), ("$no", p.No), ("$n", p.Name), ("$i", p.ImageFile), ("$r", p.Remark));
     }
 
-    public void Save(PrizeRow p) => Run("UPDATE Prize SET ThemeTitle=$t,PrizeName=$n,ImageFile=$i,Remark=$r WHERE Id=$id",
-        ("$t", p.Theme), ("$n", p.Name), ("$i", p.ImageFile), ("$r", p.Remark), ("$id", p.Id));
+    public void Save(PrizeRow p) => Run("UPDATE Prize SET PrizeName=$n,ImageFile=$i,Remark=$r WHERE Id=$id",
+        ("$n", p.Name), ("$i", p.ImageFile), ("$r", p.Remark), ("$id", p.Id));
 
     public LayoutRow? Layout(string? id) => id is null ? null : Query("SELECT * FROM Layout WHERE Id=$id", r =>
         new LayoutRow(Str(r, "Id"), Int(r, "LayoutVersion"), JsonSerializer.Deserialize<LayoutSlot[]>(Str(r, "SlotsJson"), Json)!), ("$id", id)).SingleOrDefault();

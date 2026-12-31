@@ -7,7 +7,7 @@ namespace RyanSports.LuckyShot.Web;
 public static class Spreadsheet
 {
     public static readonly string[] ParticipantHeader = ["ParticipantCode", "DisplayName", "DrawOrder"];
-    public static readonly string[] PrizeHeader = ["PrizeNo", "ThemeTitle", "PrizeName", "ImageFile", "Remark"];
+    public static readonly string[] PrizeHeader = ["PrizeNo", "PrizeName", "ImageFile", "Remark"];
 
     public static IReadOnlyList<ImportRow> Read(byte[] content)
     {
@@ -32,7 +32,7 @@ public static class Spreadsheet
 
     public static string[][] Template(string kind) => kind == "participants"
         ? [ParticipantHeader, ["P001", "<待填球友姓名>", ""]]
-        : [PrizeHeader, .. Enumerable.Range(1, 20).Select(i => new[] { i.ToString(), "<球星主題>", "<待填獎品>", "", "" })];
+        : [PrizeHeader, .. Enumerable.Range(1, 20).Select(i => new[] { i.ToString(), "<待填獎品>", "", "" })];
 
     public static byte[] Write(string[][] rows)
     {

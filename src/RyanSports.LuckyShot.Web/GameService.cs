@@ -9,7 +9,7 @@ namespace RyanSports.LuckyShot.Web;
 public sealed record ShotRequest(string SessionId, string CommandId, int ExpectedStateVersion, int LayoutVersion, double Direction, double Elevation, bool ByHost = false);
 /// <summary>管理與場次命令的共同欄位；各動作只使用需要的欄位。</summary>
 public sealed record CommandRequest(string SessionId, string CommandId, int ExpectedStateVersion, string? Kind = null, string? Reason = null, string? TargetId = null, string? OtherId = null,
-    int? PrizeNo = null, string? Text = null, string? Text2 = null, bool Flag = false, string[]? Order = null);
+    int? PrizeNo = null, string? Text = null, bool Flag = false, string[]? Order = null);
 
 /// <summary>場次的唯一寫入者。所有規則檢查與寫入都在同一把鎖、同一個 SQLite 交易內完成。</summary>
 public sealed class GameService
@@ -77,7 +77,7 @@ public sealed class GameService
         using var db = SessionDb.Open(_paths.Db(s.Id));
         db.Begin();
         db.ReplaceParticipants(Enumerable.Range(1, 20).Select(i => new ParticipantRow(SessionDb.NewId(), $"T{i:000}", $"練習球友{i:00}", i, true)));
-        db.ReplacePrizes(Enumerable.Range(1, 20).Select(i => new PrizeRow(SessionDb.NewId(), i, $"練習主題 {i:00}", $"練習獎品 {i:00}", "", "")));
+        db.ReplacePrizes(Enumerable.Range(1, 20).Select(i => new PrizeRow(SessionDb.NewId(), i, $"練習獎品 {i:00}", "", "")));
         s.StartedAt = SessionDb.Now();
         Recompute(db, s);
         db.Save(s);
@@ -124,7 +124,7 @@ public sealed class GameService
             pending = pending is null ? null : Reveal(db, pending, participants, prizes),
             results = s.Status == Status.Completed ? opened.Select(a => new
             {
-                no = prizes.Single(p => p.Id == a.PrizeId).No, theme = prizes.Single(p => p.Id == a.PrizeId).Theme,
+                no = prizes.Single(p => p.Id == a.PrizeId).No,
                 prize = prizes.Single(p => p.Id == a.PrizeId).Name, winner = participants.Single(p => p.Id == a.ParticipantId).Name,
             }).OrderBy(r => r.no).ToArray() : null,
             fault = _fault is null ? null : "儲存裝置發生問題，已停止投籃，請主持人處理。",
@@ -138,7 +138,7 @@ public sealed class GameService
         var shot = db.Shot(a.ShotId);
         return new
         {
-            awardId = a.Id, source = a.Source, prizeNo = prize.No, theme = prize.Theme, prizeName = prize.Name, winner = participants.Single(p => p.Id == a.ParticipantId).Name,
+            awardId = a.Id, source = a.Source, prizeNo = prize.No, prizeName = prize.Name, winner = participants.Single(p => p.Id == a.ParticipantId).Name,
             imageUrl = prize.ImageFile == "" ? null : $"/api/session/reveal-image/{a.Id}",
             shot = shot is null ? null : new { shot.Id, shot.Direction, shot.Elevation, shot.Trajectory },
         };
@@ -191,16 +191,16 @@ public sealed class GameService
     {
         var p = participants.Single(x => x.Id == a.ParticipantId);
         var z = prizes.Single(x => x.Id == a.PrizeId);
-        return new(a.Id, a.Seq, p.Name, p.Code, z.No, z.Theme, z.Name, a.Source, a.CommittedAt, a.DeliveredAt, a.VoidAt, a.VoidReason);
+        return new(a.Id, a.Seq, p.Name, p.Code, z.No, z.Name, a.Source, a.CommittedAt, a.DeliveredAt, a.VoidAt, a.VoidReason);
     }
 
-    public sealed record AwardView(string Id, int Seq, string Winner, string Code, int PrizeNo, string Theme, string PrizeName, string Source, string CommittedAt, string? DeliveredAt, string? VoidAt, string? VoidReason);
+    public sealed record AwardView(string Id, int Seq, string Winner, string Code, int PrizeNo, string PrizeName, string Source, string CommittedAt, string? DeliveredAt, string? VoidAt, string? VoidReason);
     public sealed record SessionSummary(string Id, string Title, string Mode, string Status, bool Started, int StateVersion, string CreatedAt, bool IsActive);
 
     public object Prizes() => Read((db, s) => new
     {
         s.Title, s.StartedAt, locked = s.Started,
-        items = db.Prizes().Select(p => new { p.Id, p.No, p.Theme, p.Name, p.ImageFile, p.Remark, imageReady = p.ImageFile != "" && File.Exists(Path.Combine(_paths.Assets(s.Id), p.ImageFile)) }).ToArray(),
+        items = db.Prizes().Select(p => new { p.Id, p.No, p.Name, p.ImageFile, p.Remark, imageReady = p.ImageFile != "" && File.Exists(Path.Combine(_paths.Assets(s.Id), p.ImageFile)) }).ToArray(),
     });
 
     public object Awards() => Read((db, s) => new { s.Title, s.Mode, items = db.Awards().Select(a => View(a, db.Participants(), db.Prizes())).ToArray() });
@@ -210,13 +210,13 @@ public sealed class GameService
     {
         var participants = db.Participants();
         var prizes = db.Prizes();
-        var text = new StringBuilder("\uFEFF序號,姓名,獎項號碼,主題,獎品,分配時間,交付狀態,來源\r\n");
+        var text = new StringBuilder("\uFEFF序號,姓名,獎項號碼,獎品,分配時間,交付狀態,來源\r\n");
         var n = 0;
         var awards = db.Awards().Where(a => a.VoidAt is null).ToList();
         foreach (var a in awards.Select(a => View(a, participants, prizes)))
-            text.AppendJoin(',', new[] { (++n).ToString(), a.Winner, a.PrizeNo.ToString(), a.Theme, a.PrizeName, Local(a.CommittedAt), a.DeliveredAt is null ? "尚未交付" : "已交付 " + Local(a.DeliveredAt), SourceName(a.Source) }.Select(Csv.Cell)).Append("\r\n");
+            text.AppendJoin(',', new[] { (++n).ToString(), a.Winner, a.PrizeNo.ToString(), a.PrizeName, Local(a.CommittedAt), a.DeliveredAt is null ? "尚未交付" : "已交付 " + Local(a.DeliveredAt), SourceName(a.Source) }.Select(Csv.Cell)).Append("\r\n");
         foreach (var p in prizes.Where(p => awards.All(a => a.PrizeId != p.Id)))
-            text.AppendJoin(',', new[] { "", "（未開出）", p.No.ToString(), p.Theme, p.Name, "", "", "" }.Select(Csv.Cell)).Append("\r\n");
+            text.AppendJoin(',', new[] { "", "（未開出）", p.No.ToString(), p.Name, "", "", "" }.Select(Csv.Cell)).Append("\r\n");
         return ($"得獎紀錄-{(s.Mode == "practice" ? "練習-" : "")}{DateTime.UtcNow.AddHours(8):yyyyMMdd-HHmm}.csv", Encoding.UTF8.GetBytes(text.ToString()));
     });
 
@@ -499,7 +499,7 @@ public sealed class GameService
         else
         {
             before = new { prizes = db.Prizes().Count };
-            db.ReplacePrizes(import.Prizes!.Select(p => new PrizeRow(SessionDb.NewId(), p.No, p.Theme, p.Name, p.ImageFile, p.Remark)));
+            db.ReplacePrizes(import.Prizes!.Select(p => new PrizeRow(SessionDb.NewId(), p.No, p.Name, p.ImageFile, p.Remark)));
         }
         RefreshSetupStatus(db, s);
         return (before, new { kind = import.Kind, count = import.Participants?.Count ?? import.Prizes!.Count, stateVersion = s.StateVersion });
@@ -625,12 +625,12 @@ public sealed class GameService
                 (before, after) = (new { p.Code, p.Name }, new { p.Code, name });
                 break;
             }
-            case "prize-text": // 只允許主題與備註；獎品名稱已鎖定
+            case "prize-text": // 只允許備註；獎品名稱已鎖定
             {
                 var p = db.Prizes().SingleOrDefault(x => x.No == r.PrizeNo) ?? throw AppException.Invalid("找不到獎項。");
-                var changed = p with { Theme = Text(r.Text, "主題名稱", 40, false), Remark = Text(r.Text2, "備註", 200, false) };
+                var changed = p with { Remark = Text(r.Text, "備註", 200, false) };
                 db.Save(changed);
-                (before, after) = (new { p.No, p.Theme, p.Remark }, new { changed.No, changed.Theme, changed.Remark });
+                (before, after) = (new { p.No, p.Remark }, new { changed.No, changed.Remark });
                 break;
             }
             case "defer" or "absent" or "present":

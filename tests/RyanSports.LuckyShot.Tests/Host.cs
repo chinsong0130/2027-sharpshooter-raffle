@@ -62,7 +62,7 @@ public sealed class Host : IDisposable
         return new(s.GetProperty("id").GetString()!, Guid.NewGuid().ToString("N"), s.GetProperty("stateVersion").GetInt32(), kind);
     }
 
-    public static string PrizeCsv => "PrizeNo,ThemeTitle,PrizeName,ImageFile,Remark\n" + string.Join("\n", Enumerable.Range(1, 20).Select(i => $"{i},主題{i:00},機密獎品{i:00},,"));
+    public static string PrizeCsv => "PrizeNo,PrizeName,ImageFile,Remark\n" + string.Join("\n", Enumerable.Range(1, 20).Select(i => $"{i},機密獎品{i:00},,"));
 
     public async Task Import(string kind, string text)
     {
