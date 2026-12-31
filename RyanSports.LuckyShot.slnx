@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/RyanSports.LuckyShot.Core/RyanSports.LuckyShot.Core.csproj" />
+    <Project Path="src/RyanSports.LuckyShot.Web/RyanSports.LuckyShot.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/RyanSports.LuckyShot.Tests/RyanSports.LuckyShot.Tests.csproj" />
+  </Folder>
+</Solution>
