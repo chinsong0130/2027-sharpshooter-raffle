@@ -1,0 +1,10 @@
+#!/bin/sh
+# 推送前檢查每個尚未在遠端的 commit。
+scan="$(git rev-parse --show-toplevel)/scripts/scan-secrets.sh"
+while read -r _ local_sha _ remote_sha; do
+  case "$local_sha" in *[!0]*) ;; *) continue ;; esac
+  case "$remote_sha" in
+    *[!0]*) sh "$scan" range "$remote_sha..$local_sha" || exit 1 ;;
+    *) sh "$scan" range "$local_sha" --not --remotes="$1" || exit 1 ;;
+  esac
+done

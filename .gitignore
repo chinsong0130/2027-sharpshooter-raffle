@@ -48,3 +48,11 @@ Thumbs.db
 *.bak
 !/templates/*.xlsx
 !/templates/*.csv
+
+# 開發工具（gitleaks 等，由 scripts/setup-dev.ps1 下載）與測試輸出
+/.tools/
+/test-output/
+*.pem
+*.p12
+*.db-journal
+host-auth.json
