@@ -58,7 +58,7 @@ public sealed class GameService
 
     private static SessionRow NewSession(string mode, string status) => new()
     {
-        Id = SessionDb.NewId(), Title = DefaultTitle, Mode = mode, Status = status, Config = new PhysicsConfig(), CreatedAt = SessionDb.Now(),
+        Id = SessionDb.NewId(), Title = DefaultTitle, Mode = mode, Status = status, StateVersion = 1, Config = new PhysicsConfig(), CreatedAt = SessionDb.Now(),
     };
 
     private string CreateFormal()
@@ -72,7 +72,6 @@ public sealed class GameService
     private string CreatePractice()
     {
         var s = NewSession("practice", Status.Configured);
-        s.Title += "（練習）";
         Directory.CreateDirectory(_paths.Assets(s.Id));
         SessionDb.Create(_paths.Db(s.Id), s);
         using var db = SessionDb.Open(_paths.Db(s.Id));

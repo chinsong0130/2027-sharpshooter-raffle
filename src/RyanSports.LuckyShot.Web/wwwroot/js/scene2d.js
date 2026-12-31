@@ -28,7 +28,7 @@ export class Scene2D {
     items.sort((a, b) => b.depth - a.depth).forEach(i => i.draw());
 
     g.fillStyle = '#ffe08a';
-    (model.guide?.points ?? []).forEach((p, i) => { if (i < 2) return; const q = project(p); g.beginPath(); g.arc(q.x, q.y, Math.max(2, q.s * .055), 0, 7); g.fill(); });
+    (model.guide?.points ?? []).forEach((p, i) => { if (i < 2) return; const q = project(p); g.beginPath(); g.arc(q.x, q.y, Math.max(2, q.s * .042), 0, 7); g.fill(); });
     if (model.guide?.end) {
       const q = project(model.guide.end);
       g.strokeStyle = '#ffe08a'; g.lineWidth = 4; g.beginPath(); g.ellipse(q.x, q.y, q.s * .36, q.s * .12, 0, 0, 7); g.stroke();
@@ -40,10 +40,10 @@ export class Scene2D {
     if (s < 1) return;
     const foot = this.project({ x: item.x, y: 0, z: item.z + radius });
     g.strokeStyle = '#3a1016'; g.lineWidth = s * .1; g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(foot.x, foot.y); g.stroke();
-    const [bw, bh] = [s * 1.32, s * .88], top = p.y - s * 1.08;
+    const [bw, bh] = [s * 1.26, s * .8], top = p.y - s * .96;
     g.fillStyle = '#c8102e'; g.fillRect(p.x - bw / 2, top, bw, bh);
     g.fillStyle = '#fff8e8'; g.fillRect(p.x - bw / 2 + s * .07, top + s * .07, bw - s * .14, bh - s * .14);
-    g.fillStyle = '#1c0609'; g.font = `700 ${s * .74}px Bahnschrift, "Arial Narrow", sans-serif`;
+    g.fillStyle = '#1c0609'; g.font = `700 ${s * .68}px Bahnschrift, "Arial Narrow", sans-serif`;
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(two(item.no), p.x, top + bh / 2 + s * .04);
     const [rx, ry, drop] = [s * radius, s * radius * .3, s * .5 * (1 + item.net * .45)];
     g.strokeStyle = 'rgba(255,244,226,.8)'; g.lineWidth = Math.max(1, s * .015); g.beginPath();

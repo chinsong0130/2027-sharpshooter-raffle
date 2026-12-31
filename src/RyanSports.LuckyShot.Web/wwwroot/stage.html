@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>神射摸彩王・投影</title>
+  <link rel="icon" href="assets/ball.svg">
+  <link rel="stylesheet" href="css/stage.css">
+</head>
+<body>
+  <main class="stage">
+    <header class="bar">
+      <h1 id="title"></h1>
+      <p class="mode" id="mode" hidden></p>
+    </header>
+
+    <section class="court" id="court">
+      <canvas id="scene"></canvas>
+      <div class="gauges" id="gauges">
+        <div class="gauge"><span>方向</span><b id="dirText">0°</b><i><u id="dirBar"></u></i></div>
+        <div class="gauge"><span>仰角</span><b id="elevText">0°</b><i><u id="elevBar"></u></i></div>
+        <p id="hint" role="status"></p>
+      </div>
+      <p class="call" id="call" hidden></p>
+      <div class="pad" id="pad">
+        <button type="button" data-act="direction:-1" aria-label="方向往左">◀</button>
+        <button type="button" data-act="direction:1" aria-label="方向往右">▶</button>
+        <button type="button" data-act="elevation:1" aria-label="仰角加大">▲</button>
+        <button type="button" data-act="elevation:-1" aria-label="仰角減小">▼</button>
+        <button type="button" data-act="shoot" class="go">投籃</button>
+        <button type="button" data-act="fullscreen">全螢幕</button>
+      </div>
+      <p class="focus" id="focus" hidden>請恢復遊戲焦點：用滑鼠點一下球場</p>
+    </section>
+
+    <aside class="board">
+      <div class="now"><span>目前投籃</span><strong id="current">—</strong></div>
+      <div class="left">
+        <h2>尚未揭曉</h2>
+        <p><b id="count">20</b> / <span id="total">20</span></p>
+      </div>
+      <ol class="numbers" id="numbers"></ol>
+      <dl class="queue">
+        <div><dt>下一位</dt><dd id="next">—</dd></div>
+        <div><dt>完成</dt><dd id="done">0 / 20</dd></div>
+      </dl>
+    </aside>
+
+    <section class="reveal" id="reveal" hidden aria-live="assertive">
+      <canvas id="confetti"></canvas>
+      <div class="card">
+        <div class="picture" id="picture"></div>
+        <div class="words">
+          <p class="source" id="source" hidden></p>
+          <p class="winner"><b id="winner"></b> 投中</p>
+          <p class="number"><b id="prizeNo"></b><span>號</span></p>
+          <p class="theme" id="theme"></p>
+          <p class="prize" id="prizeName"></p>
+        </div>
+      </div>
+    </section>
+
+    <section class="results" id="results" hidden>
+      <h2>全場完成，恭喜每一位神射手</h2>
+      <ol id="resultList"></ol>
+    </section>
+
+    <section class="notice" id="notice" hidden role="alert"><p id="noticeText"></p></section>
+
+    <section class="enter" id="enter">
+      <div>
+        <h2>神射摸彩王</h2>
+        <button type="button" id="enterFull">進入全螢幕投影</button>
+        <button type="button" id="enterWindow" class="plain">先用一般視窗</button>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="js/stage.js"></script>
+</body>
+</html>

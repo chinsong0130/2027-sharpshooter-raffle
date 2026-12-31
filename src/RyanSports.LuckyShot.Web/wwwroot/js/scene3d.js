@@ -15,7 +15,7 @@ const canvasTexture = (w, h, draw) => {
 const boardTexture = no => canvasTexture(384, 256, (g, w, h) => {
   g.fillStyle = '#fff8e8'; g.fillRect(0, 0, w, h);
   g.strokeStyle = '#c8102e'; g.lineWidth = 22; g.strokeRect(11, 11, w - 22, h - 22);
-  g.fillStyle = '#1c0609'; g.font = '700 212px Bahnschrift, "Arial Narrow", sans-serif';
+  g.fillStyle = '#1c0609'; g.font = '700 220px Bahnschrift, "Arial Narrow", sans-serif';
   g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(two(no), w / 2, h / 2 + 12);
 });
 
@@ -69,9 +69,7 @@ export class Scene3D {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
     this.scene = new THREE.Scene();
-    // 遊戲座標以 +X 為右、+Z 為前；Three.js 相機看向 +Z 時 +X 在左，因此整個世界沿 X 鏡射。
-    this.world = new THREE.Group();
-    this.scene.add(this.world);
+    // 遊戲座標以 +X 為右、+Z 為前；Three.js 相機看向 +Z 時 +X 在左，因此擺放時一律使用 -x。
     this.camera = new THREE.PerspectiveCamera(30, 1, .1, 100);
     this.camera.position.set(eye.x, eye.y, eye.z);
     this.camera.lookAt(target.x, target.y, target.z);
@@ -82,14 +80,14 @@ export class Scene3D {
 
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(26, 26), new THREE.MeshStandardMaterial({ map: floorTexture(), roughness: .45 }));
     floor.rotation.x = -Math.PI / 2; floor.position.z = 8;
-    const crowd = new THREE.Mesh(new THREE.PlaneGeometry(46, 23), new THREE.MeshBasicMaterial({ map: crowdTexture() }));
-    crowd.position.set(0, 7, 21); crowd.rotation.y = Math.PI;
+    const crowd = new THREE.Mesh(new THREE.PlaneGeometry(44, 17), new THREE.MeshBasicMaterial({ map: crowdTexture() }));
+    crowd.position.set(0, .9, 21); crowd.rotation.y = Math.PI;
     this.scene.add(floor, crowd);
 
     this.shared = {
       rim: new THREE.TorusGeometry(1, .055, 10, 40).rotateX(Math.PI / 2),
-      board: new THREE.PlaneGeometry(1.32, .88).rotateY(Math.PI),
-      back: new THREE.BoxGeometry(1.4, .96, .06),
+      board: new THREE.PlaneGeometry(1.26, .8).rotateY(Math.PI),
+      back: new THREE.BoxGeometry(1.34, .88, .06),
       pole: new THREE.CylinderGeometry(.05, .05, 1, 8),
       net: new THREE.LineBasicMaterial({ color: '#fff4e2', transparent: true, opacity: .75 }),
       metal: new THREE.MeshStandardMaterial({ color: '#3a1016', roughness: .5, metalness: .6 }),
@@ -99,7 +97,7 @@ export class Scene3D {
 
     this.ball = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), new THREE.MeshStandardMaterial({ map: ballTexture(), roughness: .75 }));
     this.shadow = new THREE.Mesh(new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: .35, depthWrite: false }));
-    this.dots = new THREE.InstancedMesh(new THREE.SphereGeometry(.055, 8, 6), new THREE.MeshBasicMaterial({ color: '#ffe08a' }), 49);
+    this.dots = new THREE.InstancedMesh(new THREE.SphereGeometry(.042, 8, 6), new THREE.MeshBasicMaterial({ color: '#ffe08a' }), 49);
     this.dots.frustumCulled = false;
     this.marker = new THREE.Mesh(new THREE.RingGeometry(.3, .4, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffe08a', side: THREE.DoubleSide, transparent: true, opacity: .9, depthTest: false }));
     this.scene.add(this.ball, this.shadow, this.dots, this.marker);
@@ -114,9 +112,9 @@ export class Scene3D {
     rim.scale.setScalar(radius);
     const net = new THREE.LineSegments(netGeometry(radius), this.shared.net);
     const board = new THREE.Mesh(this.shared.board, new THREE.MeshBasicMaterial({ map: boardTexture(no) }));
-    board.position.set(0, .56, radius + .12);
+    board.position.set(0, .5, radius + .12);
     const back = new THREE.Mesh(this.shared.back, this.shared.frame);
-    back.position.set(0, .56, radius + .16);
+    back.position.set(0, .5, radius + .16);
     const pole = new THREE.Mesh(this.shared.pole, this.shared.metal);
     group.add(rim, net, board, back, pole);
     this.scene.add(group);

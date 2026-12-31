@@ -1,4 +1,4 @@
-# 開發環境設定：啟用本 repo 的 git hook，並下載 gitleaks 到 .tools（不進 repo）。
+﻿# 開發環境設定：啟用本 repo 的 git hook，並下載 gitleaks 到 .tools（不進 repo）。
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 git -C $root config core.hooksPath .githooks

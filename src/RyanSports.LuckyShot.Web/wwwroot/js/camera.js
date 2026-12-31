@@ -1,7 +1,7 @@
 // 3D 與 2D 共用同一個視角，兩種畫面的籃框位置一致。
-export const eye = { x: 0, y: 5.6, z: -6.2 };
-export const target = { x: 0, y: 2.35, z: 9 };
-export const fov = aspect => Math.max(30, 2 * Math.atan(0.372 / aspect) * 180 / Math.PI);
+export const eye = { x: 0, y: 5.3, z: -9.5 };
+export const target = { x: 0, y: 1.95, z: 9 };
+export const fov = aspect => Math.max(24.5, 2 * Math.atan(0.3 / aspect) * 180 / Math.PI);
 
 export function projector(width, height) {
   const dy = target.y - eye.y, dz = target.z - eye.z, length = Math.hypot(dy, dz);
