@@ -95,6 +95,8 @@ public static class Endpoints
         admin.MapPost("/session/mode", (ModeRequest r, GameService g) => { g.SwitchMode(r.Mode); return Results.Ok(); });
         admin.MapPost("/session/open", (ModeRequest r, GameService g) => { g.OpenFormal(r.Id ?? ""); return Results.Ok(); });
         admin.MapPost("/session/reset-practice", (GameService g) => { g.ResetPractice(); return Results.Ok(); });
+        admin.MapPost("/session/reset", (CommandRequest r, GameService g) => Json(g.ResetFormal(r)));
+        admin.MapGet("/resets", (GameService g) => g.Resets());
         admin.MapPost("/session/new", (ModeRequest r, GameService g) =>
         {
             if (r.Confirm != "建立新場次") throw AppException.Invalid("請輸入「建立新場次」。");

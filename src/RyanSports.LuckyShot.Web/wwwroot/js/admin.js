@@ -2,7 +2,7 @@ import { api, channel, h, newId, two } from './api.js';
 
 const app = document.getElementById('app'), dialog = document.getElementById('dialog');
 const TABS = { live: '主控台', people: '人員', prizes: '獎品', awards: '得獎紀錄', backup: '備份與場次', settings: '設定' };
-let data = null, prizes = null, backups = null, audit = null, tab = 'live', preview = null, restore = null, showPrizes = false, stageWindow = null, stageSeen = 0, rendered = '', binding = null;
+let data = null, prizes = null, backups = null, resets = null, audit = null, tab = 'live', preview = null, restore = null, showPrizes = false, stageWindow = null, stageSeen = 0, rendered = '', binding = null;
 
 const time = utc => utc ? new Date(utc).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }) : '—';
 const STATUS = { Draft: '準備中', Configured: '資料已備妥', Aiming: '投籃中', Revealing: '揭曉中', Completed: '已完成' };
@@ -154,7 +154,8 @@ function livePage() {
     h('div', { class: 'row' }, h('button', { class: 'small', onclick: send({ type: 'skip' }) }, '跳過動畫'), h('button', { class: 'small', onclick: send({ type: 'replay', awardId: pending.id }) }, '重播揭曉'), undoButton(pending)));
   else if (s.status === 'Completed') main = h('section', { class: 'panel' }, h('h2', {}, '全場完成'),
     h('p', {}, `共 ${data.awards.filter(a => !a.voidAt).length} 位得獎，${data.awards.filter(a => !a.voidAt && !a.deliveredAt).length} 份尚未交付，${data.remaining.length} 個獎項沒有開出。`),
-    h('div', { class: 'row' }, h('a', { class: 'button', href: '/api/admin/export' }, '下載得獎 CSV'), h('a', { class: 'button', href: '/print.html?kind=results', target: '_blank' }, '列印得獎紀錄'), h('button', { onclick: () => { tab = 'backup'; refresh(); } }, '前往備份')));
+    h('div', { class: 'row' }, h('a', { class: 'button', href: '/api/admin/export' }, '下載得獎 CSV'), h('a', { class: 'button', href: '/print.html?kind=results', target: '_blank' }, '列印得獎紀錄'), h('button', { onclick: () => { tab = 'backup'; refresh(); } }, '前往備份'),
+      s.mode === 'formal' && h('button', { onclick: resetFormal }, '重置場次…')));
   else main = h('section', { class: 'panel' },
     h('p', { class: 'muted' }, '目前投籃'), h('p', { class: 'who' }, current?.name),
     current?.misses > 0 && h('p', {}, `已投失 ${current.misses} 球。`, current.misses >= 3 && !data.settings.fineStep ? '可在「設定」開啟細步長。' : ''),
@@ -384,6 +385,45 @@ function awardsPage() {
 
 // ───────── 備份與場次 ─────────
 
+/** 把已開始的正式場次清回開始之前（試玩後使用）。確認字或原因有誤時，錯誤留在對話框內。 */
+async function resetFormal() {
+  const valid = data.awards.filter(a => !a.voidAt), delivered = valid.filter(a => a.deliveredAt).length;
+  // 沒收到回應而再按一次時沿用同一個識別碼，不會重置兩次，也不會多備份一份。
+  const commandId = newId();
+  let result = null;
+  const answer = await ask({ title: '重置正式場次？', ok: '重置場次',
+    text: [`會清除 ${valid.length} 筆得獎紀錄和所有投籃紀錄，回到「正式開始」之前。人員、獎品與照片都保留，出場順序與出席狀態回到開始時的樣子。重置前會自動備份，這次的得獎名單會留在「備份與場次」的「重置紀錄」。`,
+      delivered > 0 && h('strong', { class: 'caution' }, `其中 ${delivered} 份已標記交付。如果這是正式抽獎，請不要重置。`)],
+    fields: [{ name: 'reason', label: '原因（會留在重置紀錄）', value: '試玩結束', required: true }, { name: 'text', label: '輸入「確認重置」', required: true }],
+    submit: async ({ reason, text }) => {
+      try { result = await api('/api/admin/session/reset', { sessionId: data.session.id, commandId, expectedStateVersion: data.session.stateVersion, reason, text }, { timeout: 60000 }); return null; }
+      catch (error) {
+        if (error.code !== 'version_conflict') return error.message;
+        await refresh();
+        return '剛才有新的投籃或得獎紀錄，畫面已更新。確定要重置的話，請再按一次「重置場次」。';
+      }
+    } });
+  if (!answer) return;
+  channel.postMessage({ type: 'changed' });
+  tab = 'live';
+  resets = prizes = preview = null;
+  toast(result.rosterRestored ? '已重置，可以重新開始' : '已重置。這個場次是用舊版開始的，出場順序與出席狀態維持目前的樣子，開始前請到「人員」檢查。');
+  await refresh(true);
+}
+
+/** 每次重置前留下的得獎名單與備份。 */
+function resetsPanel() {
+  if (!resets?.length) return null;
+  return h('section', { class: 'panel' }, h('h2', {}, '重置紀錄'),
+    h('p', { class: 'muted' }, '每次重置前的得獎名單與備份都留在這裡，不會被自動清掉。'),
+    resets.map(r => h('div', { class: 'reset' },
+      h('p', {}, h('b', {}, time(r.at)), `　${r.reason ?? ''}`),
+      h('p', {}, `清除 ${r.awards.length} 筆得獎、${r.clearedShots} 次投籃${r.voided ? `，另有 ${r.voided} 筆已作廢的紀錄` : ''}。當時的狀態：${STATUS[r.status] ?? r.status}。`),
+      h('div', { class: 'row' }, h('a', { href: `/api/admin/backups/${encodeURIComponent(r.backup)}` }, '下載重置前的備份')),
+      r.awards.length > 0 && h('details', {}, h('summary', {}, `當時的得獎名單（${r.awards.length} 筆）`),
+        h('div', { class: 'scroll' }, table(['號碼', '球友', '獎品', '交付'], r.awards.map(a => [two(a.prizeNo), a.name, a.prizeName, a.deliveredAt ? '已交付' : '未交付'])))))));
+}
+
 const modeButton = () => data.session.mode === 'practice'
   ? h('button', { class: 'primary', onclick: () => { preview = prizes = null; simple('/api/admin/session/mode', { mode: 'formal' }, '已切換到正式場次'); } }, data.unfinishedFormal ? '恢復正式場次' : '切換到正式場次')
   : h('button', { onclick: () => { preview = prizes = null; simple('/api/admin/session/mode', { mode: 'practice' }, '已切換到練習，正式資料不受影響'); } }, '切換到練習');
@@ -394,7 +434,7 @@ function backupPage() {
   const formal = data.sessions.filter(x => x.mode === 'formal');
   return [h('div', { class: 'cols' }, h('div', { class: 'col' },
     h('section', { class: 'panel' }, h('h2', {}, '備份檔'),
-      h('p', { class: 'muted' }, '每次得獎、交付或更正後自動備份，保留開場備份與最近 30 份。備份含姓名，請勿公開或上傳。'),
+      h('p', { class: 'muted' }, '每次得獎、交付或更正後自動備份，保留開場備份、重置前的備份與最近 30 份。備份含姓名，請勿公開或上傳。'),
       backups?.length ? h('div', { class: 'scroll' }, table(['時間', '檔名', ''], backups.slice(0, 12).map(b => [time(b.modifiedAt), b.fileName, h('div', { class: 'row' }, h('a', { href: `/api/admin/backups/${encodeURIComponent(b.fileName)}` }, '下載'), data.session.mode === 'formal' && h('button', { class: 'small', onclick: () => open(() => api('/api/admin/restore/preview-local', { fileName: b.fileName })) }, '還原…'))]))) : h('p', {}, '尚無備份。')),
     h('section', { class: 'panel' }, h('h2', {}, '從備份還原'), h('div', { class: 'row' }, file, h('button', { onclick: () => { if (!file.files[0]) return toast('請先選擇備份檔。'); const form = new FormData(); form.append('file', file.files[0]); open(() => api('/api/admin/restore/preview', form, { timeout: 60000 })); } }, '檢查備份')),
       restore && h('div', { class: 'panel' }, h('h3', {}, restore.backup.title),
@@ -403,10 +443,12 @@ function backupPage() {
         h('div', { class: 'row' }, h('button', { class: 'primary', onclick: async () => {
           const answer = await ask({ title: '還原這份備份？', text: '目前的資料會先自動備份。還原後請核對實際交付的獎品。', fields: [{ name: 'confirm', label: '輸入「確認還原」', required: true }], ok: '還原' });
           if (answer && await simple('/api/admin/restore/commit', { token: restore.token, confirm: answer.confirm }, '還原完成')) { restore = prizes = null; refresh(); }
-        } }, '還原…'), h('button', { onclick: () => { restore = null; render(true); } }, '取消'))))),
+        } }, '還原…'), h('button', { onclick: () => { restore = null; render(true); } }, '取消')))), resetsPanel()),
   h('div', { class: 'col' }, backupPanel(),
     h('section', { class: 'panel' }, h('h2', {}, 'USB 獨立備份'), h('p', {}, '設定後，正式場次的每份備份會同時複製到這個資料夾。'), h('div', { class: 'row' }, external, h('button', { onclick: () => saveSettings({ externalBackupDir: external.value.trim() }) }, '儲存'))),
-    h('section', { class: 'panel' }, h('h2', {}, '場次'), h('div', { class: 'row' }, modeButton(), data.session.mode === 'practice' && h('button', { onclick: () => simple('/api/admin/session/reset-practice', {}, '練習已重置') }, '重置練習')),
+    h('section', { class: 'panel' }, h('h2', {}, '場次'), h('div', { class: 'row' }, modeButton(), data.session.mode === 'practice' && h('button', { onclick: () => simple('/api/admin/session/reset-practice', {}, '練習已重置') }, '重置練習'),
+      data.session.mode === 'formal' && data.session.started && h('button', { onclick: resetFormal }, '重置正式場次…')),
+      data.session.mode === 'formal' && data.session.started && h('p', { class: 'muted' }, '用正式資料試玩後，可以重置回「正式開始」之前。重置前會自動備份，並留下重置紀錄。'),
       formal.map(x => h('div', { class: 'row' }, h('span', { style: 'flex:1' }, `${x.title}（${STATUS[x.status]}）`, h('br'), h('small', { class: 'muted' }, `建立於 ${time(x.createdAt)}`)), x.isActive ? h('span', { class: 'good' }, '使用中') : h('button', { class: 'small', onclick: () => { prizes = null; simple('/api/admin/session/open', { mode: 'formal', id: x.id }, '已開啟'); } }, '開啟'))),
       h('button', { onclick: async () => {
         const answer = await ask({ title: '建立新的正式場次？', text: '目前的正式場次會先備份並完整保留，新場次從頭開始。', fields: [{ name: 'copy', label: '沿用目前的人員與獎品', type: 'checkbox', checked: true }, { name: 'confirm', label: '輸入「建立新場次」', required: true }], ok: '建立' });
@@ -458,7 +500,10 @@ function settingsPage() {
     choice('瞄準虛線', 'aimGuide', [['full', '完整軌跡與落點'], ['partial', '只顯示前半段（較難）']]),
     choice('步長', 'fineStep', [[false, '一般'], [true, '細步長（0.5°，較好瞄準）']])),
   h('section', { class: 'panel' }, h('h2', {}, '聲音'), choice('音效', 'sound', [[true, '開啟'], [false, '靜音']]),
-    h('label', { class: 'field' }, h('span', {}, '音量'), h('input', { type: 'range', min: '0', max: '1', step: '0.05', value: settings.volume, onchange: e => saveSettings({ volume: Number(e.target.value) }) }))),
+    choice('背景節奏（瞄準時的鼓點）', 'music', [[true, '開啟'], [false, '關閉']]),
+    h('label', { class: 'field' }, h('span', {}, '音量'), h('input', { type: 'range', min: '0', max: '1', step: '0.05', value: settings.volume, onchange: e => saveSettings({ volume: Number(e.target.value) }) })),
+    h('div', { class: 'row' }, h('span', {}, '在投影視窗試聽：'), [['swish', '進球'], ['award', '揭曉'], ['miss', '沒進']].map(([name, label]) => h('button', { class: 'small', onclick: send({ type: 'sound', name }) }, label))),
+    h('p', { class: 'muted' }, '聲音從投影視窗播放，請先在投影視窗按過「進入」。會場若另外放音樂，可以關閉背景節奏。')),
   h('section', { class: 'panel' }, h('h2', {}, '主持人 PIN'), h('p', { class: 'muted' }, data.pinOn ? '使用中。開啟主持人頁要先輸入 PIN。' : '未使用。在這台電腦上可以直接開啟主持人頁。若現場有其他人會碰這台電腦，可以設定 PIN。'),
     h('div', { class: 'row' }, data.pinOn ? [h('button', { onclick: changePin }, '更改 PIN'), h('button', { onclick: removePin }, '取消使用 PIN')] : h('button', { onclick: setPin }, '設定 PIN')))))];
 }
@@ -467,7 +512,7 @@ function settingsPage() {
 
 function render(force = false) {
   // 內容沒有變化時不重繪，避免打斷輸入與焦點。
-  const signature = JSON.stringify([data, prizes, backups, tab, Date.now() - stageSeen < 4000]);
+  const signature = JSON.stringify([data, prizes, backups, resets, tab, Date.now() - stageSeen < 4000]);
   if (!force && signature === rendered) return;
   if (!force && document.activeElement?.matches?.('textarea, input:not([type=range])')) return;
   rendered = signature;
@@ -487,7 +532,7 @@ async function refresh(force = false) {
     const [overview, status] = await Promise.all([api('/api/admin/overview'), api('/api/host/status')]);
     data = { ...overview, pinOn: status.configured };
     if (tab === 'prizes' && showPrizes && !prizes) prizes = await api('/api/admin/prizes');
-    if (tab === 'backup') backups = await api('/api/admin/backups');
+    if (tab === 'backup') [backups, resets] = await Promise.all([api('/api/admin/backups'), api('/api/admin/resets')]);
   } catch (error) {
     if (error.status === 401) return login();
     toast(error.message);

@@ -17,6 +17,8 @@ public sealed record AppSettings
     public string AimGuide { get; init; } = "full";
     public bool Sound { get; init; } = true;
     public double Volume { get; init; } = 0.6;
+    /// <summary>瞄準時的背景節奏。</summary>
+    public bool Music { get; init; } = true;
     public string ExternalBackupDir { get; init; } = "";
 }
 

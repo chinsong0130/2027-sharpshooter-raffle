@@ -3,6 +3,8 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { aimWindow } from '../../src/RyanSports.LuckyShot.Web/wwwroot/js/physics.js';
+export { aimWindow };
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const web = resolve(root, 'src/RyanSports.LuckyShot.Web');
@@ -44,10 +46,10 @@ export async function browser({ args = [], width = 1920, height = 1080 } = {}) {
 }
 
 const rad = Math.PI / 180;
-/** 用與規格書相同的公式找出可命中（或落空）的一般刻度角度。 */
+/** 用與規格書相同的公式，在畫面可調到的範圍內找出可命中（或落空）的一般刻度角度。 */
 export function aimFor(state, hit = true) {
-  const c = state.physics, capture = c.rimRadius - c.ballRadius + c.tolerance, found = [];
-  for (let d = c.directionMin; d <= c.directionMax; d += c.directionStep) for (let e = c.elevationMin; e <= c.elevationMax; e += c.elevationStep) {
+  const c = state.physics, capture = c.rimRadius - c.ballRadius + c.tolerance, found = [], w = aimWindow(c, state.layout.slots);
+  for (let d = w.directionMin; d <= w.directionMax; d += c.directionStep) for (let e = w.elevationMin; e <= w.elevationMax; e += c.elevationStep) {
     const vy = c.speed * Math.sin(e * rad), v = c.speed * Math.cos(e * rad);
     const scored = state.layout.slots.some(s => {
       const q = vy * vy - 2 * c.gravity * (s.y - c.startY);
@@ -77,12 +79,14 @@ export const until = async (what, test, ms = 15000) => {
 };
 export const skip = page => page.evaluate(() => { const c = new BroadcastChannel('luckyshot'); c.postMessage({ type: 'skip' }); c.close(); });
 export const enter = async page => { await page.click('#enterWindow'); };
+/** 切換主持人頁的分頁。分頁內容要等資料回來才會換，確認換好了才繼續操作。 */
+export const openTab = async (page, label) => { await page.click(`nav >> text=${label}`); await page.waitForSelector(`nav button[aria-current="page"]:text-is("${label}")`); };
 
 /** 畫面上的文字與區塊不可超出視窗或被裁切。 */
 export const layoutProblems = page => page.evaluate(() => {
   const problems = [];
   if (document.documentElement.scrollWidth > innerWidth || document.documentElement.scrollHeight > innerHeight) problems.push('出現捲軸');
-  for (const e of document.querySelectorAll('.board *, .gauges *, .bar *, .card *, .results *')) {
+  for (const e of document.querySelectorAll('.board *, .lockup *, .hint, .gauges *, .full, .card *, .results *')) {
     if (!e.checkVisibility() || e.closest('svg')) continue;
     const r = e.getBoundingClientRect();
     if (r.width && (r.right > innerWidth + 1 || r.bottom > innerHeight + 1 || r.left < -1 || r.top < -1)) problems.push(`${e.tagName}#${e.id} 超出畫面`);

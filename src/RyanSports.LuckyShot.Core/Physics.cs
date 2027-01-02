@@ -3,21 +3,21 @@ namespace RyanSports.LuckyShot.Core;
 /// <summary>場景與投籃設定。距離單位為公尺（場景比例），角度為度。正式開始後隨場次鎖定。</summary>
 public sealed record PhysicsConfig
 {
-    public string Version { get; init; } = "phys-1";
+    public string Version { get; init; } = "phys-2";
     public double Gravity { get; init; } = 9.81;
-    public double Speed { get; init; } = 11.5;
+    public double Speed { get; init; } = 12;
     public double StartX { get; init; }
     public double StartY { get; init; } = 2.0;
     public double StartZ { get; init; }
     public double BallRadius { get; init; } = 0.24;
     public double RimRadius { get; init; } = 0.60;
-    /// <summary>額外容錯，所有籃框一致。</summary>
-    public double Tolerance { get; init; } = 0.02;
-    public double DirectionMin { get; init; } = -28;
-    public double DirectionMax { get; init; } = 28;
-    public double DirectionStep { get; init; } = 2;
-    public double ElevationMin { get; init; } = 50;
-    public double ElevationMax { get; init; } = 78;
+    /// <summary>額外容錯，所有籃框一致。球心落在籃框邊緣附近也算進，畫面上會是擦框入網。</summary>
+    public double Tolerance { get; init; } = 0.30;
+    public double DirectionMin { get; init; } = -31.5;
+    public double DirectionMax { get; init; } = 31.5;
+    public double DirectionStep { get; init; } = 3.5;
+    public double ElevationMin { get; init; } = 63;
+    public double ElevationMax { get; init; } = 80;
     public double ElevationStep { get; init; } = 1;
     /// <summary>主持人可開啟的細步長，也是伺服器接受的最小刻度。</summary>
     public double FineStep { get; init; } = 0.5;

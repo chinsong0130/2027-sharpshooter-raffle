@@ -1,5 +1,5 @@
 // WebGL 停用時的 2D 備援、連按、未命中、暫停、按鍵校正（T04、T06、T09、T10、T18）
-import { Server, aimFor, browser, check, enter, layoutProblems, output, setAim, skip, sleep, until } from './lib.mjs';
+import { Server, aimFor, aimWindow, browser, check, enter, layoutProblems, openTab, output, setAim, skip, sleep, until } from './lib.mjs';
 
 const server = await new Server('fallback', 5072).start();
 const { instance, context, external, errors } = await browser({ args: ['--disable-3d-apis'], width: 1280, height: 720 });
@@ -22,12 +22,14 @@ try {
   await stage.keyboard.press('PageUp');
   check(await stage.textContent('#dirText') !== before, 'PageUp 應調整方向');
   const elevation = await stage.textContent('#elevText');
-  for (let i = 0; i < 29; i++) await stage.keyboard.press('PageDown');
+  const first = await server.state(), range = aimWindow(first.physics, first.layout.slots);
+  for (let i = 0; i <= Math.round((range.elevationMax - range.elevationMin) / first.physics.elevationStep); i++) await stage.keyboard.press('PageDown');
   check(await stage.textContent('#elevText') === elevation, '仰角循環一圈應回到原值');
 
   // 未命中：布局不變、可再投。
   let state = await server.state();
   await setAim(stage, state, aimFor(state, false));
+  check((await stage.textContent('#hint')).includes('還沒對準'), '沒對準時不應預告號碼：' + await stage.textContent('#hint'));
   await stage.keyboard.press('Space');
   await stage.waitForSelector('#call:not([hidden])');
   await stage.screenshot({ path: output + '/stage-miss.png' });
@@ -58,7 +60,7 @@ try {
   await until('恢復', () => stage.evaluate(() => document.querySelector('#notice').hidden));
 
   // 校正第三鍵：F5 拒絕，b 可用；代投由主持人頁送出。
-  await admin.click('nav >> text=設定');
+  await openTab(admin, '設定');
   await admin.locator('tr:has-text("重新指定"):has-text("投籃") button').click();
   await admin.keyboard.press('KeyB');
   await until('按鍵已儲存', async () => (await server.state()).settings.keys.shoot.includes('KeyB'));
@@ -70,7 +72,7 @@ try {
   await until('以校正後的按鍵投籃', async () => (await server.state()).pending !== null);
   await skip(stage);
   await stage.waitForSelector('#reveal:not([hidden])');
-  await admin.click('nav >> text=主控台');
+  await openTab(admin, '主控台');
   await admin.click('text=撤銷這筆');
   await admin.fill('dialog input', '測試撤銷');
   await admin.click('dialog button.primary');

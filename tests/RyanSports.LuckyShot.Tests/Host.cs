@@ -84,8 +84,11 @@ public sealed class Host : IDisposable
     {
         var physics = state.GetProperty("physics").Deserialize<PhysicsConfig>(SessionDb.Json)!;
         var slots = state.GetProperty("layout").GetProperty("slots").Deserialize<LayoutSlot[]>(SessionDb.Json)!;
-        var options = from d in Enumerable.Range(-14, 29) from e in Enumerable.Range(50, 29)
-                      where ShotCalculator.Calculate(physics, slots, d * 2, e).HitPrizeNo is not null == hit select (d * 2.0, (double)e);
+        var options = from i in Enumerable.Range(0, (int)Math.Round((physics.DirectionMax - physics.DirectionMin) / physics.DirectionStep) + 1)
+                      from j in Enumerable.Range(0, (int)Math.Round((physics.ElevationMax - physics.ElevationMin) / physics.ElevationStep) + 1)
+                      let d = physics.DirectionMin + i * physics.DirectionStep
+                      let e = physics.ElevationMin + j * physics.ElevationStep
+                      where ShotCalculator.Calculate(physics, slots, d, e).HitPrizeNo is not null == hit select (d, e);
         return options.OrderBy(_ => Random.Shared.Next()).First();
     }
 

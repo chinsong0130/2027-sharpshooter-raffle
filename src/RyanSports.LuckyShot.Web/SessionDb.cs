@@ -190,6 +190,11 @@ public sealed class SessionDb : IDisposable
         ("$id", s.Id), ("$s", SessionId), ("$cmd", commandId), ("$p", s.ParticipantId), ("$l", s.LayoutId), ("$d", s.Direction), ("$e", s.Elevation), ("$v", c.Speed),
         ("$pv", c.Version), ("$o", s.Outcome), ("$h", s.HitPrizeId), ("$t", JsonSerializer.Serialize(s.Trajectory, Json)), ("$at", Now()));
 
+    public int ShotCount() => Convert.ToInt32(Scalar("SELECT COUNT(*) FROM Shot"));
+
+    /// <summary>清除得獎、投籃與籃框布局，只供重置場次使用。稽核紀錄與命令收據保留。</summary>
+    public void ClearPlay() => Run("DELETE FROM Award; DELETE FROM Shot; DELETE FROM Layout;");
+
     public int MissCount(string participantId) => Convert.ToInt32(Scalar("SELECT COUNT(*) FROM Shot WHERE Outcome='Missed' AND ParticipantId=$p", ("$p", participantId)));
 
     public List<AwardRow> Awards() => Query("SELECT * FROM Award ORDER BY Seq", r => new AwardRow(Str(r, "Id"), Int(r, "Seq"), Opt(r, "ShotId"), Str(r, "ParticipantId"), Str(r, "PrizeId"),
@@ -215,6 +220,10 @@ public sealed class SessionDb : IDisposable
     {
         at = Str(r, "CreatedAt"), operation = Str(r, "Operation"), @operator = Str(r, "Operator"), before = Opt(r, "BeforeJson"), after = Opt(r, "AfterJson"), reason = Opt(r, "Reason"),
     });
+
+    /// <summary>指定動作的稽核紀錄，新的在前。</summary>
+    public List<(string At, string? Before, string? Reason)> AuditOf(string operation) => Query("SELECT CreatedAt,BeforeJson,Reason FROM AuditLog WHERE Operation=$o ORDER BY Id DESC",
+        r => (Str(r, "CreatedAt"), Opt(r, "BeforeJson"), Opt(r, "Reason")), ("$o", operation));
 
     public (string Hash, string Response)? Receipt(string commandId) =>
         Query("SELECT RequestHash,ResponseJson FROM CommandReceipt WHERE CommandId=$c", r => (r.GetString(0), r.GetString(1)), ("$c", commandId)) is [var x] ? x : null;

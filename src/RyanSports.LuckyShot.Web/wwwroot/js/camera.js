@@ -1,7 +1,9 @@
 // 3D 與 2D 共用同一個視角，兩種畫面的籃框位置一致。
-export const eye = { x: 0, y: 5.3, z: -9.5 };
-export const target = { x: 0, y: 1.95, z: 9 };
-export const fov = aspect => Math.max(24.5, 2 * Math.atan(0.3 / aspect) * 180 / Math.PI);
+// 鏡頭放在球的後上方、離球不遠，前排籃框明顯比後排大，景深才出得來。
+export const eye = { x: 0, y: 3.8, z: -5.5 };
+export const target = { x: 0, y: 2.79, z: 9 };
+/** 垂直視角。球場區域是 4:3 時為 42°；畫面較窄時加大，左右兩側的籃框仍完整入鏡。 */
+export const fov = aspect => Math.max(42, 2 * Math.atan(0.5118 / aspect) * 180 / Math.PI);
 
 export function projector(width, height) {
   const dy = target.y - eye.y, dz = target.z - eye.z, length = Math.hypot(dy, dz);

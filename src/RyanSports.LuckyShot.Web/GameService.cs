@@ -37,7 +37,8 @@ public sealed class GameService
 
     /// <summary>沒投進的球在投影上落地前的截止時間（TickCount64）。這段期間不可換人；命中時由「揭曉中」狀態保護。</summary>
     internal long FlightEndsAt { get; set; }
-    private const int MissAnimationMs = 2500;
+    /// <summary>球落地後，投影還要彈跳並顯示「沒進」約 2.2 秒才回到瞄準；多留一點，忙碌的電腦也不會提早解除。</summary>
+    private const int MissAnimationMs = 3000;
     private bool InFlight => Environment.TickCount64 < FlightEndsAt;
 
     public GameService(DataPaths paths, SettingsStore settings, BackupService backups, ILogger<GameService> log)
@@ -54,6 +55,7 @@ public sealed class GameService
             _app = new AppState("practice", CreatePractice(), formal);
             SaveApp();
         }
+        RenewOutdatedPractice();
         RefreshBackupState();
     }
 
@@ -91,6 +93,32 @@ public sealed class GameService
     }
 
     private void SaveApp() => DataPaths.WriteAtomic(_stateFile, _app);
+
+    /// <summary>練習場次固定使用目前程式的投籃設定；程式更新後設定不同，就換一份新的。</summary>
+    private void RenewOutdatedPractice()
+    {
+        try
+        {
+            using var db = SessionDb.Open(_paths.Db(_app.PracticeId), true);
+            if (db.Session().Config == new PhysicsConfig()) return;
+        }
+        catch (Exception e) when (e is SqliteException or IOException or UnauthorizedAccessException or AppException) { return; }
+        var old = _app.PracticeId;
+        _app = _app with { PracticeId = CreatePractice() };
+        SaveApp();
+        DeletePractice(old);
+    }
+
+    /// <summary>練習場次只有模擬資料，舊的可直接清掉。</summary>
+    private void DeletePractice(string id)
+    {
+        try
+        {
+            Directory.Delete(_paths.SessionDir(id), true);
+            if (Directory.Exists(_paths.BackupDir(id))) Directory.Delete(_paths.BackupDir(id), true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
 
     // ───────── 讀取 ─────────
 
@@ -133,7 +161,7 @@ public sealed class GameService
                 prize = prizes.Single(p => p.Id == a.PrizeId).Name, winner = participants.Single(p => p.Id == a.ParticipantId).Name,
             }).OrderBy(r => r.no).ToArray() : null,
             fault = _fault is null ? null : "儲存裝置發生問題，已停止投籃，請主持人處理。",
-            settings = new { _settings.Current.Keys, _settings.Current.Renderer, _settings.Current.FineStep, _settings.Current.AimGuide, _settings.Current.Sound, _settings.Current.Volume },
+            settings = new { _settings.Current.Keys, _settings.Current.Renderer, _settings.Current.FineStep, _settings.Current.AimGuide, _settings.Current.Sound, _settings.Current.Volume, _settings.Current.Music },
         };
     });
 
@@ -253,7 +281,7 @@ public sealed class GameService
     private string Execute(string sessionId, string commandId, int expectedVersion, string operation, object request, string @operator, string? reason, bool backup,
         Func<SessionDb, SessionRow, (object? Before, object After)> body)
     {
-        if (commandId is not { Length: >= 8 and <= 64 }) throw AppException.Invalid("命令識別碼不正確。");
+        RequireCommandId(commandId);
         lock (_gate)
         {
             if (_fault is not null) throw AppException.Storage(_fault);
@@ -283,6 +311,11 @@ public sealed class GameService
             if (backup) TryBackup(operation);
             return response;
         }
+    }
+
+    private static void RequireCommandId(string? commandId)
+    {
+        if (commandId is not { Length: >= 8 and <= 64 }) throw AppException.Invalid("命令識別碼不正確。");
     }
 
     private AppException Fault(Exception e)
@@ -626,14 +659,109 @@ public sealed class GameService
                 if (StartProblems(db, s) is [var first, ..]) throw AppException.Conflict("not_ready", first);
                 var count = db.Participants().Count(p => p.Eligible);
                 if (count < 20 && (!r.Flag || string.IsNullOrWhiteSpace(r.Reason))) throw AppException.Conflict("short_roster", $"目前只有 {count} 位球友出席，請確認並填寫原因。");
+                // 未開始的場次一律採用目前程式的投籃設定，開始後才鎖定。
+                s.Config = new PhysicsConfig();
                 s.StartedAt = SessionDb.Now();
                 Recompute(db, s);
-                return (null, new { participants = count, stateVersion = s.StateVersion });
+                // 記下開始當下的順序與出席狀態，重置場次時還原。
+                var roster = db.Participants().Select(p => new RosterEntry(p.Id, p.DrawOrder, p.Eligible)).ToArray();
+                return (new StartSnapshot(roster), new { participants = count, stateVersion = s.StateVersion });
             });
             TryBackup(BackupService.BaselineReason);
             return response;
         }
     }
+
+    // ───────── 重置正式場次 ─────────
+
+    private sealed record RosterEntry(string Id, int DrawOrder, bool Eligible);
+    private sealed record StartSnapshot(RosterEntry[]? Roster);
+    public sealed record ResetAward(int Seq, string Code, string Name, int PrizeNo, string PrizeName, string Source, string CommittedAt, string? DeliveredAt);
+    /// <summary>重置當下留存的紀錄，寫在稽核紀錄的「變更前」。</summary>
+    public sealed record ResetRecord(string Status, string? StartedAt, string? CompletedAt, string Backup, int ClearedShots, int Voided, ResetAward[] Awards);
+
+    private const string ResetConfirm = "確認重置";
+
+    private static void RequireResettable(SessionRow s, CommandRequest r)
+    {
+        if (s.Mode != "formal") throw AppException.Conflict("practice", "練習場次請使用「重置練習」。");
+        if (!s.Started) throw AppException.Conflict("not_started", "場次還沒開始，不需要重置。");
+        if (r.Text?.Trim() != ResetConfirm) throw AppException.Invalid($"請輸入「{ResetConfirm}」。");
+        Reason(r);
+    }
+
+    /// <summary>
+    /// 把已開始的正式場次清回「正式開始」之前，供試玩後使用。Text 必須是「確認重置」，Reason 必填。
+    /// 重置前先備份（永久保留），當時的得獎名單另外寫進稽核紀錄。
+    /// </summary>
+    public string ResetFormal(CommandRequest r)
+    {
+        RequireCommandId(r.CommandId);
+        lock (_gate)
+        {
+            if (_fault is not null) throw AppException.Storage(_fault);
+            if (r.SessionId != ActiveId) throw AppException.Conflict("session_changed", "場次已切換，畫面將重新整理。");
+            BackupStatus? archive = null;
+            // 同一個命令重送時直接回放原本的回應，不再備份。
+            var replay = Read((db, s) =>
+            {
+                if (db.Receipt(r.CommandId) is not null) return true;
+                RequireResettable(s, r);
+                return s.StateVersion == r.ExpectedStateVersion ? false : throw AppException.Conflict("version_conflict", "狀態已更新，請以最新畫面為準。");
+            });
+            if (!replay)
+            {
+                try { archive = _backups.Create(ActiveId, BackupService.ResetReason); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or SqliteException or AppException)
+                {
+                    _log.LogError(e, "重置前的備份失敗");
+                    throw AppException.Storage("重置前的備份失敗，沒有重置。請檢查磁碟空間後再試。");
+                }
+            }
+            var response = Execute(r.SessionId, r.CommandId, r.ExpectedStateVersion, "reset", r, "主持人", Reason(r), false, (db, s) =>
+            {
+                RequireResettable(s, r);
+                var (participants, prizes, awards, shots) = (db.Participants(), db.Prizes(), db.Awards(), db.ShotCount());
+                var valid = awards.Where(a => a.VoidAt is null).Select(a => View(a, participants, prizes))
+                    .Select(a => new ResetAward(a.Seq, a.Code, a.Winner, a.PrizeNo, a.PrizeName, a.Source, a.CommittedAt, a.DeliveredAt)).ToArray();
+                var record = new ResetRecord(s.Status, s.StartedAt, s.CompletedAt, archive!.FileName, shots, awards.Count - valid.Length, valid);
+                db.ClearPlay();
+                var rosterRestored = RestoreRoster(db);
+                (s.StartedAt, s.CompletedAt, s.Paused, s.ReviewLocked) = (null, null, false, false);
+                (s.CurrentParticipantId, s.CurrentLayoutId, s.NextLayoutId, s.PendingRevealAwardId) = (null, null, null, null);
+                RefreshSetupStatus(db, s);
+                return (record, new { reset = true, clearedAwards = valid.Length, clearedShots = shots, backup = archive.FileName, rosterRestored, stateVersion = s.StateVersion });
+            });
+            if (archive is not null)
+            {
+                (_lastBackup, _backupError) = (archive, null);
+                FlightEndsAt = 0;
+            }
+            return response;
+        }
+    }
+
+    /// <summary>把出場順序與出席狀態還原到最近一次「正式開始」當下。沒有快照（舊版開始的場次）時維持現況並回傳 false。</summary>
+    private static bool RestoreRoster(SessionDb db)
+    {
+        var json = db.AuditOf("start").FirstOrDefault().Before;
+        var roster = json is null ? null : JsonSerializer.Deserialize<StartSnapshot>(json, SessionDb.Json)?.Roster;
+        var people = db.Participants();
+        if (roster is null || !roster.Select(x => x.Id).Order().SequenceEqual(people.Select(p => p.Id).Order())) return false;
+        foreach (var p in people)
+        {
+            var was = roster.Single(x => x.Id == p.Id);
+            if (was.DrawOrder != p.DrawOrder || was.Eligible != p.Eligible) db.Save(p with { DrawOrder = was.DrawOrder, Eligible = was.Eligible });
+        }
+        return true;
+    }
+
+    /// <summary>目前場次的重置紀錄，新的在前。</summary>
+    public IReadOnlyList<object> Resets() => Read((db, _) => db.AuditOf("reset").Where(x => x.Before is not null).Select(x =>
+    {
+        var record = JsonSerializer.Deserialize<ResetRecord>(x.Before!, SessionDb.Json)!;
+        return (object)new { at = x.At, reason = x.Reason, record.Status, record.ClearedShots, record.Voided, record.Backup, record.Awards };
+    }).ToList());
 
     // ───────── 進行中調整與更正 ─────────
 
@@ -792,13 +920,7 @@ public sealed class GameService
         {
             var old = _app.PracticeId;
             Activate(_app with { PracticeId = CreatePractice() });
-            // 練習場次只有模擬資料，舊的可直接清掉。
-            try
-            {
-                Directory.Delete(_paths.SessionDir(old), true);
-                if (Directory.Exists(_paths.BackupDir(old))) Directory.Delete(_paths.BackupDir(old), true);
-            }
-            catch (IOException) { }
+            DeletePractice(old);
         }
     }
 

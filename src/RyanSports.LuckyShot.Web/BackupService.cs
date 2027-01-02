@@ -12,7 +12,7 @@ public sealed record BackupFile(string FileName, long Size, string ModifiedAt);
 /// <summary>建立、列出與驗證 ZIP 備份。呼叫端（GameService）負責鎖定。</summary>
 public sealed class BackupService(DataPaths paths, SettingsStore settings)
 {
-    public const string BaselineReason = "baseline";
+    public const string BaselineReason = "baseline", ResetReason = "before-reset";
     private const int KeepRecent = 30;
     private const long MaxTotal = 200_000_000;
 
@@ -55,7 +55,7 @@ public sealed class BackupService(DataPaths paths, SettingsStore settings)
             Directory.CreateDirectory(dir);
             var final = Path.Combine(dir, name);
             File.Move(built, final);
-            foreach (var old in new DirectoryInfo(dir).GetFiles("*.zip").Where(f => !f.Name.EndsWith($"-{BaselineReason}.zip")).OrderByDescending(f => f.Name[(f.Name.IndexOf("-v", StringComparison.Ordinal) + 7)..]).Skip(KeepRecent))
+            foreach (var old in new DirectoryInfo(dir).GetFiles("*.zip").Where(f => !Permanent(f.Name)).OrderByDescending(f => f.Name[(f.Name.IndexOf("-v", StringComparison.Ordinal) + 7)..]).Skip(KeepRecent))
                 old.Delete();
 
             string? externalError = null;
@@ -68,6 +68,9 @@ public sealed class BackupService(DataPaths paths, SettingsStore settings)
         }
         finally { try { Directory.Delete(work, true); } catch (IOException) { } }
     }
+
+    /// <summary>開場備份與重置前的備份不參與輪替，永久保留。</summary>
+    private static bool Permanent(string fileName) => fileName.EndsWith($"-{BaselineReason}.zip") || fileName.EndsWith($"-{ResetReason}.zip");
 
     public IReadOnlyList<BackupFile> List(string sessionId)
     {

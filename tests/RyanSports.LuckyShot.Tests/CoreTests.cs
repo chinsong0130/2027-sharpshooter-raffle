@@ -19,12 +19,25 @@ public class CoreTests
             }
     }
 
+    [Fact] // 舊版開始、尚未重置的場次：之後產生的布局仍用當時的排法，鎖定的球速與角度才投得進
+    public void Session_locked_to_the_old_shot_settings_still_gets_reachable_layouts()
+    {
+        var old = new PhysicsConfig { Version = LayoutGenerator.LegacyVersion, Speed = 11.5, Tolerance = 0.02, DirectionMin = -28, DirectionMax = 28, DirectionStep = 2, ElevationMin = 50, ElevationMax = 78 };
+        for (var n = 1; n <= 20; n++)
+        {
+            var slots = LayoutGenerator.Generate(old, Enumerable.Range(1, n)); // 不可達時會丟出例外
+            var expected = LayoutGenerator.Positions(n, legacy: true);
+            Assert.Equal(expected.Select(p => p.Z).Order(), slots.Select(s => s.Z).Order());
+            Assert.NotEqual(expected, LayoutGenerator.Positions(n));
+        }
+    }
+
     [Fact] // T05：以獨立的小步長模擬核對解析解
     public void Analytic_hits_match_step_simulation()
     {
         var slots = LayoutGenerator.Generate(Config, Enumerable.Range(1, 20));
-        for (var d = Config.DirectionMin; d <= Config.DirectionMax; d += 2)
-            for (var e = Config.ElevationMin; e <= Config.ElevationMax; e++)
+        for (var d = Config.DirectionMin; d <= Config.DirectionMax; d += Config.DirectionStep)
+            for (var e = Config.ElevationMin; e <= Config.ElevationMax; e += Config.ElevationStep)
                 Assert.Equal(Simulate(slots, d, e), ShotCalculator.Calculate(Config, slots, d, e).HitPrizeNo);
     }
 
@@ -67,12 +80,14 @@ public class CoreTests
     }
 
     [Theory]
-    [InlineData(0, 60, true)]
-    [InlineData(0.5, 60.5, true)]
-    [InlineData(0.3, 60, false)]
-    [InlineData(-29, 60, false)]
+    [InlineData(0, 70, true)]
+    [InlineData(3.5, 70, true)]
+    [InlineData(0.5, 70.5, true)]
+    [InlineData(0.3, 70, false)]
+    [InlineData(-32, 70, false)]
+    [InlineData(0, 62, false)]
     [InlineData(0, 90, false)]
-    [InlineData(double.NaN, 60, false)]
+    [InlineData(double.NaN, 70, false)]
     public void Aim_must_be_on_grid(double d, double e, bool ok) => Assert.Equal(ok, Config.IsValidAim(d, e));
 
     [Fact]

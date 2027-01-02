@@ -8,41 +8,57 @@
   <link rel="stylesheet" href="css/stage.css">
 </head>
 <body>
-  <main class="stage">
-    <header class="bar">
-      <h1 id="title"></h1>
-      <p class="mode" id="mode" hidden></p>
-    </header>
+  <svg width="0" height="0" aria-hidden="true" style="position:absolute">
+    <symbol id="ballIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+      <circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2v20M5 4.9c3.2 3.6 3.2 10.6 0 14.2M19 4.9c-3.2 3.6-3.2 10.6 0 14.2"/>
+    </symbol>
+  </svg>
 
+  <main class="stage">
     <section class="court" id="court">
       <canvas id="scene"></canvas>
+      <header class="lockup">
+        <p class="club" id="club" hidden></p>
+        <h1 id="title"></h1>
+        <p class="mode" id="mode" hidden></p>
+      </header>
+
+      <p class="hint" id="hint" role="status"></p>
       <div class="gauges" id="gauges">
-        <div class="gauge"><span>方向</span><b id="dirText">0°</b><i><u id="dirBar"></u></i></div>
-        <div class="gauge"><span>仰角</span><b id="elevText">0°</b><i><u id="elevBar"></u></i></div>
-        <p id="hint" role="status"></p>
+        <div class="ctl">
+          <span>方向</span>
+          <button type="button" data-act="direction:-1" aria-label="方向往左">◀</button>
+          <b id="dirText">正中</b>
+          <button type="button" data-act="direction:1" aria-label="方向往右">▶</button>
+        </div>
+        <div class="ctl">
+          <span>仰角</span>
+          <button type="button" data-act="elevation:-1" aria-label="仰角減小">▼</button>
+          <b id="elevText">0°</b>
+          <button type="button" data-act="elevation:1" aria-label="仰角加大">▲</button>
+        </div>
+        <button type="button" data-act="shoot" class="go"><svg aria-hidden="true"><use href="#ballIcon"/></svg>投籃</button>
       </div>
+      <button type="button" class="full" id="full" aria-label="切換全螢幕">
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>
+      </button>
       <p class="call" id="call" hidden></p>
-      <div class="pad" id="pad">
-        <button type="button" data-act="direction:-1" aria-label="方向往左">◀</button>
-        <button type="button" data-act="direction:1" aria-label="方向往右">▶</button>
-        <button type="button" data-act="elevation:1" aria-label="仰角加大">▲</button>
-        <button type="button" data-act="elevation:-1" aria-label="仰角減小">▼</button>
-        <button type="button" data-act="shoot" class="go">投籃</button>
-        <button type="button" data-act="fullscreen">全螢幕</button>
-      </div>
       <p class="focus" id="focus" hidden>請恢復遊戲焦點：用滑鼠點一下球場</p>
     </section>
 
     <aside class="board">
-      <div class="now"><span>目前投籃</span><strong id="current">—</strong></div>
+      <div class="now">
+        <span><svg aria-hidden="true"><use href="#ballIcon"/></svg>目前投籃</span>
+        <strong id="current">—</strong>
+      </div>
       <div class="left">
         <h2>尚未揭曉</h2>
         <p><b id="count">20</b> / <span id="total">20</span></p>
       </div>
       <ol class="numbers" id="numbers"></ol>
       <dl class="queue">
-        <div><dt>下一位</dt><dd id="next">—</dd></div>
-        <div><dt>完成</dt><dd id="done">0 / 20</dd></div>
+        <div class="up"><dt>下一位</dt><dd id="next">—</dd></div>
+        <div class="progress"><dt>完成</dt><dd id="done">0 / 20</dd><i><u id="doneBar"></u></i></div>
       </dl>
     </aside>
 
@@ -68,7 +84,8 @@
 
     <section class="enter" id="enter">
       <div>
-        <h2>神射摸彩王</h2>
+        <h2 data-text="神射摸彩王">神射摸彩王</h2>
+        <p>把這個視窗拖到投影螢幕，再進入全螢幕。</p>
         <button type="button" id="enterFull">進入全螢幕投影</button>
         <button type="button" id="enterWindow" class="plain">先用一般視窗</button>
       </div>

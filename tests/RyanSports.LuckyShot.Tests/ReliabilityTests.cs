@@ -214,9 +214,10 @@ public class SecurityTests
         using var h = new Host();
         await h.StartFormal();
         var guest = h.Client();
-        foreach (var path in new[] { "overview", "prizes", "awards", "export", "backups", "audit" })
+        foreach (var path in new[] { "overview", "prizes", "awards", "export", "backups", "audit", "resets" })
             Assert.Equal(401, (int)(await guest.GetAsync("/api/admin/" + path)).StatusCode);
         Assert.Equal(401, (int)(await guest.PostAsJsonAsync("/api/game/advance", await h.Command())).StatusCode);
+        Assert.Equal(401, (int)(await guest.PostAsJsonAsync("/api/admin/session/reset", await h.Command() with { Text = "確認重置", Reason = "測試" })).StatusCode);
         Assert.Equal(409, (int)(await guest.PostAsJsonAsync("/api/host/setup", new { pin = "another-pin" })).StatusCode);
 
         async Task<int> Send(Action<HttpRequestMessage> change)
